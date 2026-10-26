@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mavlink-device-agent-service/mavframe"
@@ -30,6 +31,14 @@ type Connector struct {
 	sleep  func(time.Duration)
 	unit   func() float64
 	clock  Clock
+
+	log logger
+
+	toDevice   atomic.Uint64
+	toLocal    atomic.Uint64
+	dropped    atomic.Uint64
+	sessions   atomic.Uint64
+	reconnects atomic.Uint64
 
 	stop chan struct{}
 	once sync.Once
@@ -221,21 +230,33 @@ func (c *Connector) writeLocal(p []byte) {
 	c.mu.Lock()
 	w := c.local
 	c.mu.Unlock()
-	if w != nil {
-		_, _ = w.Write(p)
+	if w == nil {
+		c.addDrop()
+		return
 	}
+	if _, err := w.Write(p); err != nil {
+		c.addDrop()
+		return
+	}
+	c.addToLocal()
 }
 
 func (c *Connector) sendOrDrop(frame []byte) {
 	sess := c.currentSession()
 	if sess == nil {
+		c.addDrop()
 		return
 	}
 	id := sess.currentID()
 	if id == 0 {
+		c.addDrop()
 		return
 	}
-	_ = sess.write(tunnel.Data{Session: id, Payload: frame})
+	if err := sess.write(tunnel.Data{Session: id, Payload: frame}); err != nil {
+		c.addDrop()
+		return
+	}
+	c.addToDevice()
 }
 
 func (c *Connector) currentSession() *session {
@@ -260,14 +281,19 @@ func (c *Connector) clearSession(s *session) {
 
 func (c *Connector) connectLoop() {
 	attempt := 0
+	prev := false
 	for {
 		if c.stopped() {
 			return
+		}
+		if prev {
+			c.addReconnect()
 		}
 		ok := c.runConn(&attempt)
 		if c.stopped() {
 			return
 		}
+		prev = ok
 		if ok {
 			attempt = 0
 		}
@@ -315,7 +341,11 @@ func (c *Connector) runConn(attempt *int) bool {
 					sess.setID(m.Session)
 					hadSession = true
 					*attempt = 0
-					if !c.waitSessionEnd(sess, events, errc) {
+					c.addSessionOK()
+					c.log.event("event", "session_ok", "id", c.cfg.ID, "device", c.cfg.Device, "session", formatUint(m.Session))
+					ended := c.waitSessionEnd(sess, events, errc)
+					c.log.event("event", "session_end", "id", c.cfg.ID, "device", c.cfg.Device)
+					if !ended {
 						return hadSession
 					}
 					*attempt = 0
@@ -365,6 +395,8 @@ func (c *Connector) readRouter(sess *session, events chan<- tunnel.Message) erro
 			sess.touch()
 			if id := sess.currentID(); id != 0 && m.Session == id {
 				c.writeLocal(m.Payload)
+			} else {
+				c.addDrop()
 			}
 		case tunnel.Health:
 			sess.touch()
