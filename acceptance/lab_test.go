@@ -120,10 +120,8 @@ func (e *env) startRouter(t *testing.T, logs io.Writer) *router.Router {
 
 func (e *env) routerFile(t *testing.T) *router.File {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "router.yaml")
+	path := filepath.Join(t.TempDir(), "policy.yaml")
 	var b strings.Builder
-	fmt.Fprintf(&b, "listen: 127.0.0.1:0\nserver_name: %s\n", serverDNS)
-	fmt.Fprintf(&b, "ca_file: %s\ncert_file: %s\nkey_file: %s\n", e.caFile, e.crt, e.key)
 	b.WriteString("identities:\n")
 	for id, fp := range e.fps {
 		fmt.Fprintf(&b, "  - id: %s\n    role: %s\n    fingerprint: %s\n", id, e.roles[id], fp)
@@ -132,7 +130,7 @@ func (e *env) routerFile(t *testing.T) *router.File {
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f, err := router.Load(path)
+	f, err := router.LoadPolicy(path)
 	if err != nil {
 		t.Fatal(err)
 	}
