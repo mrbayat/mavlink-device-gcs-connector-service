@@ -1,3 +1,6 @@
 # local mTLS materials
 cers/
 *.key
+
+# packaging output
+dist/

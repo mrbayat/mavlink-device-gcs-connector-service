@@ -1,0 +1,9 @@
+router: mavlink.router.oracium.ir:8086
+server_name: mavlink.router.oracium.ir
+ca_file: C:\ProgramData\mavlink-device-gcs-connector\certs\ca.pem
+cert_file: C:\ProgramData\mavlink-device-gcs-connector\certs\client.pem
+key_file: C:\ProgramData\mavlink-device-gcs-connector\certs\client.key
+id: gcs-a
+device: device-a
+# Same-host Mission Planner. Use 0.0.0.0:5760 only on a trusted LAN.
+listen: 127.0.0.1:5760

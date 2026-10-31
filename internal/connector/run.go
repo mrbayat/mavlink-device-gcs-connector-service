@@ -13,7 +13,7 @@ import (
 
 const statusPeriod = 10 * time.Second
 
-// Run loads path and runs until SIGINT or SIGTERM.
+// Run loads path and runs until stop (console signal or Windows Service Stop).
 // An unusable initial file does not listen or dial.
 func Run(path string, stderr io.Writer) int {
 	f, err := Load(path)
@@ -32,40 +32,18 @@ func Run(path string, stderr io.Writer) int {
 		return 1
 	}
 	defer c.Close()
-	return runUntilSignal(stderr, c.Stats)
+	return awaitStop(stderr, c)
 }
 
-func runUntilSignal(stderr io.Writer, stats func() Stats) int {
+func runUntilSignal(stderr io.Writer, c *Connector) int {
 	done := make(chan struct{})
 	defer close(done)
-	go watchStatus(done, stderr, func() string { return FormatStatus(stats()) })
+	go watchStatus(done, stderr, func() string { return FormatStatus(c.Stats()) })
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	return 0
-}
-
-func watchStatus(stop <-chan struct{}, stderr io.Writer, line func() string) {
-	if stderr == nil {
-		return
-	}
-	write := func() { _, _ = io.WriteString(stderr, line()) }
-	tick := time.NewTicker(statusPeriod)
-	defer tick.Stop()
-	usr1 := make(chan os.Signal, 1)
-	signal.Notify(usr1, syscall.SIGUSR1)
-	defer signal.Stop(usr1)
-	for {
-		select {
-		case <-stop:
-			return
-		case <-tick.C:
-			write()
-		case <-usr1:
-			write()
-		}
-	}
 }
 
 // LoadTLS builds the outbound mTLS config from a validated file.
