@@ -1,0 +1,9 @@
+router: mavlink.router.oracium.ir:8086
+server_name: mavlink.router.oracium.ir
+ca_file: ../cers/ca.pem
+cert_file: ../cers/client.pem
+key_file: ../cers/client.key
+id: 01a18309-fd63-7ae7-b97a-d297f44dde74
+device: 01a182eb-9639-7394-8530-43f1ac704c02
+# Bind all interfaces so Mission Planner on another LAN host can connect.
+listen: 0.0.0.0:5760
