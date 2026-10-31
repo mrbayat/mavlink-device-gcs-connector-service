@@ -125,7 +125,7 @@ func (c *Connector) waitOrStop(d time.Duration) {
 	}
 }
 
-// Start listens on the configured loopback address and begins reconnecting.
+// Start listens on the configured TCP address and begins reconnecting.
 func (c *Connector) Start() error {
 	ln, err := net.Listen("tcp", c.cfg.Listen)
 	if err != nil {

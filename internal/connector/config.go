@@ -69,11 +69,7 @@ func parse(raw []byte) (*File, error) {
 	if _, _, err := net.SplitHostPort(doc.Router); err != nil {
 		return nil, ErrInvalidConfig
 	}
-	host, _, err := net.SplitHostPort(doc.Listen)
-	if err != nil {
-		return nil, ErrInvalidConfig
-	}
-	if !loopbackHost(host) {
+	if _, _, err := net.SplitHostPort(doc.Listen); err != nil {
 		return nil, ErrInvalidConfig
 	}
 	if !validName(doc.ID) || !validName(doc.Device) {
@@ -103,10 +99,6 @@ func missing(vals ...string) bool {
 func validName(s string) bool {
 	n := len(s)
 	return n >= 1 && n <= maxNameBytes && utf8.ValidString(s)
-}
-
-func loopbackHost(host string) bool {
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
 func resolve(dir, p string) string {

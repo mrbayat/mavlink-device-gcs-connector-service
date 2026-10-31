@@ -12,12 +12,16 @@ import (
 	"testing"
 )
 
-func TestListenZeroAddressRejected(t *testing.T) {
-	mustReject(t, validYAML(t, map[string]string{"listen": "0.0.0.0:5760"}))
-}
-
-func TestListenNonLoopbackRejected(t *testing.T) {
-	mustReject(t, validYAML(t, map[string]string{"listen": "192.168.1.10:5760"}))
+func TestListenLANAddressesOK(t *testing.T) {
+	for _, listen := range []string{"0.0.0.0:5760", "192.168.1.10:5760"} {
+		f, err := parse([]byte(validYAML(t, map[string]string{"listen": listen})))
+		if err != nil {
+			t.Fatalf("listen %s: %v", listen, err)
+		}
+		if f.Listen != listen {
+			t.Fatalf("listen = %s", f.Listen)
+		}
+	}
 }
 
 func TestMissingFieldsRejected(t *testing.T) {

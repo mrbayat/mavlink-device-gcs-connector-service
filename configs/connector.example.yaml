@@ -5,4 +5,5 @@ cert_file: client.pem
 key_file: client.key
 id: gcs-a
 device: device-a
-listen: 127.0.0.1:5760
+# Loopback for same-host GCS, or 0.0.0.0:5760 / <lan-ip>:5760 for LAN GCS.
+listen: 0.0.0.0:5760
