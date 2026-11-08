@@ -330,7 +330,7 @@ func (c *Connector) runConn(attempt *int) bool {
 
 	hadSession := false
 	for {
-		if err := sess.write(tunnel.OpenSession{DeviceID: c.cfg.Device}); err != nil {
+		if err := sess.write(tunnel.OpenSession{DMLinkID: c.cfg.Device}); err != nil {
 			return hadSession
 		}
 		select {
