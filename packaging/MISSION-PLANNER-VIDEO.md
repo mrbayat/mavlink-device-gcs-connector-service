@@ -60,5 +60,6 @@ gst-launch-1.0 -v udpsrc address=127.0.0.1 port=5600 caps="application/x-rtp,med
 | ffplay works, MP does not | MP GStreamer plugins / pipeline string; try restarting only the video process (MP can keep listening). |
 | Windows Firewall prompts | Allow outbound to the Video Service host for the connector binary. |
 | `video --check` fails WHEP | MediaMTX not up, wrong `whep_base_url`, or LAN routing. |
+| ffplay: `missed` / `bad cseq` / `dropping old` after a reconnect | Fixed: one output SSRC, continuous sequence, timestamps that do not go backwards. Duplicate or backwards input sequence numbers are still dropped, so NACK repair and reordering are not recovered on this output. A bounded reorder buffer is a follow-up after the first real-internet test. |
 
 Live Windows config convention: `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` (same ProgramData tree as the MAVLink connector).

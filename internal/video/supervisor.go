@@ -20,6 +20,7 @@ type Supervisor struct {
 
 	reconnects atomic.Uint64
 	session    atomic.Pointer[Session]
+	out        *streamOutput
 }
 
 func NewSupervisor(cfg *File, stderr io.Writer) *Supervisor {
@@ -27,6 +28,7 @@ func NewSupervisor(cfg *File, stderr io.Writer) *Supervisor {
 		cfg:  cfg,
 		log:  newLogger(stderr),
 		whep: newWHEPClient(),
+		out:  newStreamOutput(),
 	}
 }
 
@@ -60,7 +62,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		sess := newSession(s.cfg, s.whep, s.log, udp)
+		sess := newSession(s.cfg, s.whep, s.log, udp, s.out)
 		s.session.Store(sess)
 		s.log.event("event", "session_start", "attempt", strconv.Itoa(attempt), "whep", s.cfg.WHEPURL())
 
@@ -143,11 +145,14 @@ func (s *Supervisor) emitStatus() {
 	state := string(StateBackoff)
 	ice := ""
 	var pkts, bytes, gaps, sendErr uint64
+	var nacks uint32
+	pair := ""
 	age := ""
 	if sess != nil {
 		state = string(sess.State())
 		ice = sess.ICEState()
 		pkts, bytes, gaps, sendErr = sess.SwapInterval()
+		nacks, pair = sess.IntervalExtras()
 		if n := sess.LastPacketUnixNano(); n > 0 {
 			age = time.Since(time.Unix(0, n)).Round(time.Millisecond).String()
 		}
@@ -163,8 +168,11 @@ func (s *Supervisor) emitStatus() {
 		"bytes_per_s", fmt.Sprintf("%.0f", float64(bytes)/sec),
 		"seq_gaps", strconv.FormatUint(gaps, 10),
 		"send_errors", strconv.FormatUint(sendErr, 10),
+		"nacks_sent", strconv.FormatUint(uint64(nacks), 10),
+		"dropped_foreign", strconv.FormatUint(s.out.SwapDropped(), 10),
 		"reconnects", strconv.FormatUint(s.reconnects.Load(), 10),
 		"ice", ice,
+		"ice_pair", pair,
 		"since_last_packet", age,
 	)
 }

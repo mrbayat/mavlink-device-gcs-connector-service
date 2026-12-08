@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,7 @@ type Session struct {
 	whep  *WHEPClient
 	log   *logger
 	udp   *net.UDPConn
+	out   *streamOutput
 	gaps  SeqGapCounter
 	stats sessionStats
 
@@ -49,14 +51,16 @@ type Session struct {
 	ice      atomic.Value // string
 	lastPkt  atomic.Int64
 	firstPkt atomic.Int64
+	nackSeen atomic.Uint64
 
-	pc       *webrtc.PeerConnection
-	location string
-	mu       sync.Mutex
+	pc        atomic.Pointer[webrtc.PeerConnection]
+	location  string
+	mu        sync.Mutex
+	forwarded atomic.Bool
 }
 
-func newSession(cfg *File, whep *WHEPClient, log *logger, udp *net.UDPConn) *Session {
-	s := &Session{cfg: cfg, whep: whep, log: log, udp: udp}
+func newSession(cfg *File, whep *WHEPClient, log *logger, udp *net.UDPConn, out *streamOutput) *Session {
+	s := &Session{cfg: cfg, whep: whep, log: log, udp: udp, out: out}
 	s.state.Store(StateConnecting)
 	s.ice.Store("new")
 	return s
@@ -88,6 +92,16 @@ func (s *Session) ICEState() string {
 	return v
 }
 
+// IntervalExtras returns NACKs sent since the previous call and the selected ICE pair.
+func (s *Session) IntervalExtras() (nacks uint32, pair string) {
+	total, pair := peerMediaStats(s.pc.Load())
+	prev := uint32(s.nackSeen.Swap(uint64(total)))
+	if total >= prev {
+		return total - prev, pair
+	}
+	return total, pair
+}
+
 func (s *Session) Location() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -102,11 +116,12 @@ func (s *Session) setLocation(loc string) {
 
 // Run connects via WHEP and forwards until ctx cancelled or media/PC failure.
 func (s *Session) Run(ctx context.Context) error {
+	s.out.beginSession()
 	pc, err := newRecvPeerConnection()
 	if err != nil {
 		return err
 	}
-	s.pc = pc
+	s.pc.Store(pc)
 
 	failCh := make(chan error, 1)
 	notifyFail := func(err error) {
@@ -147,8 +162,13 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 
 	pc.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		if !strings.EqualFold(track.Codec().MimeType, webrtc.MimeTypeH264) || !s.forwarded.CompareAndSwap(false, true) {
+			go discardTrack(track)
+			return
+		}
 		s.state.Store(StateStreaming)
-		s.log.event("event", "track", "codec", track.Codec().MimeType, "pt", strconv.Itoa(int(track.PayloadType())))
+		s.log.event("event", "track", "codec", track.Codec().MimeType, "pt", strconv.Itoa(int(track.PayloadType())),
+			"ssrc", strconv.FormatUint(uint64(track.SSRC()), 10))
 		go drainRTCP(receiver)
 		// PLI on track start is harmless; MediaMTX cannot forward it to an SRT publisher
 		// (ARCHITECTURE §7). Picture start relies on GOP ≈ 1 s on the Pi.
@@ -249,6 +269,14 @@ func drainRTCP(receiver *webrtc.RTPReceiver) {
 	}
 }
 
+func discardTrack(track *webrtc.TrackRemote) {
+	for {
+		if _, _, err := track.ReadRTP(); err != nil {
+			return
+		}
+	}
+}
+
 // iceDisconnectWatch arms a one-shot timer while ICE is disconnected.
 type iceDisconnectWatch struct {
 	mu    sync.Mutex
@@ -274,27 +302,26 @@ func (w *iceDisconnectWatch) stop() {
 
 func (s *Session) forwardTrack(ctx context.Context, track *webrtc.TrackRemote) {
 	for {
-		pkt, _, err := track.ReadRTP()
+		pkt, attr, err := track.ReadRTP()
 		if err != nil {
 			return
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		s.handleRTP(pkt)
+		s.handleRTP(pkt, attr)
 	}
 }
 
-func (s *Session) handleRTP(pkt *rtp.Packet) {
+func (s *Session) handleRTP(pkt *rtp.Packet, attr interceptor.Attributes) {
+	wire, ok := s.out.accept(pkt, attr, s.cfg.PayloadType)
+	if !ok {
+		return
+	}
 	now := time.Now().UnixNano()
 	s.firstPkt.CompareAndSwap(0, now)
 	s.lastPkt.Store(now)
 	s.gaps.Observe(pkt.SequenceNumber)
-	wire, err := MarshalWithPT(pkt, s.cfg.PayloadType)
-	if err != nil {
-		s.stats.sendErr.Add(1)
-		return
-	}
 	if _, err := s.udp.Write(wire); err != nil {
 		s.stats.sendErr.Add(1)
 		return
@@ -305,8 +332,8 @@ func (s *Session) handleRTP(pkt *rtp.Packet) {
 
 func (s *Session) shutdown() {
 	loc := s.Location()
-	if s.pc != nil {
-		_ = s.pc.Close()
+	if pc := s.pc.Load(); pc != nil {
+		_ = pc.Close()
 	}
 	if loc != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

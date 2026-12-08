@@ -39,7 +39,11 @@ func backoffDelay(attempt int, u float64) time.Duration {
 	}
 	base := backoffBase(attempt)
 	factor := (1 - backoffJitter) + (2 * backoffJitter * u)
-	return time.Duration(float64(base) * factor)
+	d := time.Duration(float64(base) * factor)
+	if d > backoffMax {
+		return backoffMax
+	}
+	return d
 }
 
 func randUnit() float64 {

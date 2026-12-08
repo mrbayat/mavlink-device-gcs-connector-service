@@ -1,6 +1,7 @@
 package video
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,10 +22,12 @@ import (
 )
 
 type fakeWHEP struct {
-	mu       sync.Mutex
-	posts    atomic.Uint64
-	deletes  atomic.Uint64
-	sessions map[string]*sessionHandle
+	mu          sync.Mutex
+	posts       atomic.Uint64
+	deletes     atomic.Uint64
+	sessions    map[string]*sessionHandle
+	generation  atomic.Uint64
+	vary        bool
 }
 
 type sessionHandle struct {
@@ -107,9 +111,15 @@ func (f *fakeWHEP) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (f *fakeWHEP) pushRTP(ctx context.Context, pc *webrtc.PeerConnection, track *webrtc.TrackLocalStaticRTP) {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
+	gen := f.generation.Add(1)
 	var seq uint16 = 1000
 	var ts uint32 = 90000
 	ssrc := uint32(0xAABBCCDD)
+	if f.vary {
+		seq = uint16(gen)*20000 + 1000
+		ts = 100
+		ssrc = 0xA0000000 + uint32(gen)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -223,7 +233,8 @@ video:
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sup := NewSupervisor(cfg, io.Discard)
+	var logBuf lockedBuffer
+	sup := NewSupervisor(cfg, &logBuf)
 	done := make(chan error, 1)
 	go func() { done <- sup.Run(ctx) }()
 
@@ -285,6 +296,18 @@ video:
 		t.Fatal("expected reconnect POST after PC close")
 	}
 
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		text := logBuf.String()
+		if strings.Contains(text, "nacks_sent=") && strings.Contains(text, "ice_pair=local=") && strings.Contains(text, "dropped_foreign=") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if text := logBuf.String(); !strings.Contains(text, "nacks_sent=") || !strings.Contains(text, "ice_pair=local=") || !strings.Contains(text, "dropped_foreign=") {
+		t.Fatalf("status missing nacks, ice pair, or dropped_foreign: %s", text)
+	}
+
 	cancel()
 	select {
 	case <-done:
@@ -299,4 +322,133 @@ video:
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("expected DELETE on shutdown, got %d", fake.deletes.Load())
+}
+
+func TestIntegrationContinuousAcrossReconnect(t *testing.T) {
+	fake := newFakeWHEP()
+	fake.vary = true
+	srv := httptest.NewServer(http.HandlerFunc(fake.handler))
+	defer srv.Close()
+	defer fake.killCurrentSessions()
+
+	udpLn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpLn.Close()
+	cfg := testVideoConfig(t, srv.URL, udpLn.LocalAddr().(*net.UDPAddr).Port)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sup := NewSupervisor(cfg, io.Discard)
+	go func() { _ = sup.Run(ctx) }()
+
+	buf := make([]byte, 1500)
+	readPkt := func(d time.Duration) *rtp.Packet {
+		t.Helper()
+		_ = udpLn.SetReadDeadline(time.Now().Add(d))
+		n, _, err := udpLn.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("udp read: %v", err)
+		}
+		pkt := &rtp.Packet{}
+		if err := pkt.Unmarshal(buf[:n]); err != nil {
+			t.Fatal(err)
+		}
+		return pkt
+	}
+
+	var prev *rtp.Packet
+	for i := 0; i < 6; i++ {
+		pkt := readPkt(15 * time.Second)
+		assertContinuous(t, prev, pkt)
+		prev = pkt
+	}
+	postsBefore := fake.posts.Load()
+	fake.killCurrentSessions()
+	sawReconnect := false
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		pkt := readPkt(time.Until(deadline))
+		assertContinuous(t, prev, pkt)
+		prev = pkt
+		if fake.posts.Load() > postsBefore {
+			sawReconnect = true
+			for i := 0; i < 4; i++ {
+				pkt = readPkt(15 * time.Second)
+				assertContinuous(t, prev, pkt)
+				prev = pkt
+			}
+			break
+		}
+	}
+	if !sawReconnect {
+		t.Fatal("expected reconnect")
+	}
+	cancel()
+}
+
+func assertContinuous(t *testing.T, prev, pkt *rtp.Packet) {
+	t.Helper()
+	if pkt.PayloadType != 96 || !bytes.Equal(pkt.Payload, []byte{0x01, 0x02, 0x03, 0x04}) {
+		t.Fatalf("unexpected packet pt=%d payload=%x", pkt.PayloadType, pkt.Payload)
+	}
+	if pkt.SSRC == 0 || pkt.SSRC == 0xA0000001 || pkt.SSRC == 0xA0000002 {
+		t.Fatalf("output ssrc leaked input identity %x", pkt.SSRC)
+	}
+	if prev == nil {
+		return
+	}
+	if pkt.SSRC != prev.SSRC {
+		t.Fatalf("ssrc %x -> %x", prev.SSRC, pkt.SSRC)
+	}
+	delta := uint16(pkt.SequenceNumber - prev.SequenceNumber)
+	if delta == 0 || delta > 30 {
+		t.Fatalf("seq jump %d -> %d", prev.SequenceNumber, pkt.SequenceNumber)
+	}
+	if int32(pkt.Timestamp-prev.Timestamp) <= 0 {
+		t.Fatalf("ts backwards %d -> %d", prev.Timestamp, pkt.Timestamp)
+	}
+}
+
+func testVideoConfig(t *testing.T, base string, port int) *File {
+	t.Helper()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "video.yaml")
+	content := fmt.Sprintf(`
+video:
+  whep_base_url: %q
+  path: "dm/pi01/cam0"
+  output:
+    host: "127.0.0.1"
+    port: %d
+    payload_type: 96
+  no_media_timeout: 2s
+  status_interval: 1s
+  ice_gather_timeout: 5s
+`, base, port)
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }

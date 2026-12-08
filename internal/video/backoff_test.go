@@ -16,4 +16,10 @@ func TestBackoffCap(t *testing.T) {
 	if d != time.Duration(float64(time.Second)*0.8) {
 		t.Fatal(d)
 	}
+	if got := backoffDelay(10, 1); got != backoffMax {
+		t.Fatalf("jitter above cap: %s", got)
+	}
+	if got := backoffDelay(4, 1); got != backoffMax {
+		t.Fatalf("cap including jitter: %s", got)
+	}
 }

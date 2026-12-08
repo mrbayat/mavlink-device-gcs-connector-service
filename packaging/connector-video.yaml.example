@@ -1,7 +1,8 @@
 video:
   enabled: true
+  # Placeholder only. .invalid does not resolve; set this to the Video Service host.
   # Video Service WebRTC HTTP (MediaMTX). Phase 3: no auth.
-  whep_base_url: "http://192.168.1.120:8889"
+  whep_base_url: "http://video-service.invalid:8889"
   path: "dm/pi01/cam0"
   output:
     # Mission Planner HUD listens here. Keep loopback (invariant I7).
