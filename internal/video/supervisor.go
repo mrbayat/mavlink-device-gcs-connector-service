@@ -1,0 +1,170 @@
+package video
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"sync/atomic"
+	"time"
+)
+
+const iceDisconnectGrace = 2 * time.Second
+
+// Supervisor reconnects WHEP sessions and forwards RTP to the local UDP HUD port.
+type Supervisor struct {
+	cfg  *File
+	log  *logger
+	whep *WHEPClient
+
+	reconnects atomic.Uint64
+	session    atomic.Pointer[Session]
+}
+
+func NewSupervisor(cfg *File, stderr io.Writer) *Supervisor {
+	return &Supervisor{
+		cfg:  cfg,
+		log:  newLogger(stderr),
+		whep: newWHEPClient(),
+	}
+}
+
+func (s *Supervisor) Reconnects() uint64 { return s.reconnects.Load() }
+
+func (s *Supervisor) current() *Session { return s.session.Load() }
+
+// Run opens the UDP output socket and loops sessions until ctx is cancelled.
+func (s *Supervisor) Run(ctx context.Context) error {
+	if !s.cfg.OutputIsLoopback() {
+		s.log.event("event", "warn_non_loopback", "host", s.cfg.OutputHost,
+			"note", "invariant_I7_prefers_127.0.0.1")
+	}
+	raddr, err := net.ResolveUDPAddr("udp", s.cfg.OutputAddr())
+	if err != nil {
+		return fmt.Errorf("resolve output: %w", err)
+	}
+	udp, err := net.DialUDP("udp", nil, raddr)
+	if err != nil {
+		return fmt.Errorf("dial udp: %w", err)
+	}
+	defer udp.Close()
+	s.log.event("event", "udp_ready", "addr", s.cfg.OutputAddr(), "pt", strconv.Itoa(int(s.cfg.PayloadType)))
+
+	statusTick := time.NewTicker(s.cfg.StatusInterval)
+	defer statusTick.Stop()
+	go s.statusLoop(ctx, statusTick)
+
+	attempt := 0
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		sess := newSession(s.cfg, s.whep, s.log, udp)
+		s.session.Store(sess)
+		s.log.event("event", "session_start", "attempt", strconv.Itoa(attempt), "whep", s.cfg.WHEPURL())
+
+		sessCtx, cancel := context.WithCancel(ctx)
+		go watchNoMedia(sessCtx, cancel, sess, s.cfg.NoMediaTimeout)
+
+		err := sess.Run(sessCtx)
+		cancel()
+		s.session.Store(nil)
+
+		if ctx.Err() != nil {
+			return nil
+		}
+		s.reconnects.Add(1)
+		if sess.StableFor(backoffReset) {
+			attempt = 0
+		}
+		reason := "unknown"
+		if err != nil {
+			reason = err.Error()
+		}
+		delay := backoffDelay(attempt, randUnit())
+		s.log.event("event", "session_end", "reason", reason,
+			"reconnect", strconv.FormatUint(s.reconnects.Load(), 10),
+			"backoff", delay.String())
+		attempt++
+		if !sleepCtx(ctx, delay) {
+			return nil
+		}
+	}
+}
+
+func (s *Supervisor) statusLoop(ctx context.Context, tick *time.Ticker) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.emitStatus()
+		}
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func watchNoMedia(ctx context.Context, cancel context.CancelFunc, sess *Session, timeout time.Duration) {
+	if timeout <= 0 {
+		return
+	}
+	t := time.NewTicker(200 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			last := sess.LastPacketUnixNano()
+			if last == 0 {
+				continue
+			}
+			if time.Since(time.Unix(0, last)) > timeout {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (s *Supervisor) emitStatus() {
+	sess := s.current()
+	state := string(StateBackoff)
+	ice := ""
+	var pkts, bytes, gaps, sendErr uint64
+	age := ""
+	if sess != nil {
+		state = string(sess.State())
+		ice = sess.ICEState()
+		pkts, bytes, gaps, sendErr = sess.SwapInterval()
+		if n := sess.LastPacketUnixNano(); n > 0 {
+			age = time.Since(time.Unix(0, n)).Round(time.Millisecond).String()
+		}
+	}
+	sec := s.cfg.StatusInterval.Seconds()
+	if sec <= 0 {
+		sec = 1
+	}
+	s.log.event(
+		"event", "status",
+		"state", state,
+		"packets_per_s", fmt.Sprintf("%.1f", float64(pkts)/sec),
+		"bytes_per_s", fmt.Sprintf("%.0f", float64(bytes)/sec),
+		"seq_gaps", strconv.FormatUint(gaps, 10),
+		"send_errors", strconv.FormatUint(sendErr, 10),
+		"reconnects", strconv.FormatUint(s.reconnects.Load(), 10),
+		"ice", ice,
+		"since_last_packet", age,
+	)
+}

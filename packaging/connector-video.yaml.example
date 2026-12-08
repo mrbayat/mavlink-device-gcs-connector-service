@@ -1,0 +1,12 @@
+video:
+  enabled: true
+  # Video Service WebRTC HTTP (MediaMTX). Phase 3: no auth.
+  whep_base_url: "http://192.168.1.120:8889"
+  path: "dm/pi01/cam0"
+  output:
+    # Mission Planner HUD listens here. Keep loopback (invariant I7).
+    host: "127.0.0.1"
+    port: 5600
+    payload_type: 96
+  no_media_timeout: 3s
+  status_interval: 10s

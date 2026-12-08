@@ -10,6 +10,15 @@
 go run ./cmd/gcs-connector --config configs/connector.local.yaml
 ```
 
+ویدیو (فرآیند جدا، WHEP → UDP `127.0.0.1:5600`):
+
+```text
+go run ./cmd/gcs-connector video --config configs/connector-video.yaml
+go run ./cmd/gcs-connector video --check --config configs/connector-video.yaml
+```
+
+جزئیات HUD: `packaging/MISSION-PLANNER-VIDEO.md`.
+
 برای GCS روی سیستم دیگر در همان LAN، `listen` را `0.0.0.0:5760` بگذار و در Mission Planner به `TCP <IP-این-سیستم>:5760` وصل شو. این پورت بدون mTLS است؛ فقط در شبکه مورد اعتماد باز بماند.
 
 تست:

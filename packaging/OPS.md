@@ -96,7 +96,22 @@ Restart-Service mavlink-device-gcs-connector
 .\uninstall.ps1 -Purge
 ```
 
-## ز) چک‌لیست عیب‌یابی
+## ز) ویدیو HUD (Phase 3) — جدا از تونل MAVLink
+
+ویدیو **فرآیند جدا** است (`gcs-connector video`). کانفیگ جدا:
+
+`C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml`
+
+نمونه در zip: `connector-video.yaml.example`. جزئیات Mission Planner و pipeline: [`MISSION-PLANNER-VIDEO.md`](MISSION-PLANNER-VIDEO.md).
+
+```powershell
+& "C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe" video --check --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
+& "C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe" video --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
+```
+
+سرویس Windows فعلی فقط مسیر MAVLink را اجرا می‌کند؛ ویدیو را دستی (یا سرویس جدا در فاز packaging) اجرا کن.
+
+## ح) چک‌لیست عیب‌یابی
 
 - `id` / `device` با Management و گواهی کلاینت جور نیست
 - مسیر cert در yaml با فایل‌های واقعی یکی نیست

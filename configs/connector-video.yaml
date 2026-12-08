@@ -1,0 +1,10 @@
+video:
+  enabled: true
+  whep_base_url: "http://192.168.1.120:8889"
+  path: "dm/pi01/cam0"
+  output:
+    host: "127.0.0.1"
+    port: 5600
+    payload_type: 96
+  no_media_timeout: 3s
+  status_interval: 10s

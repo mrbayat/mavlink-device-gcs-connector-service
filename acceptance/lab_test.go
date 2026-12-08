@@ -90,7 +90,7 @@ func setupEnv(t *testing.T) *env {
 		certs:  map[string]tls.Certificate{},
 		roles:  map[string]string{},
 	}
-	for _, rec := range []struct{ id, role string }{{"device-a", mtls.RoleDevice}, {"gcs-a", mtls.RoleGCS}} {
+	for _, rec := range []struct{ id, role string }{{"device-a", mtls.RoleDMLink}, {"gcs-a", mtls.RoleGCS}} {
 		out := filepath.Join(dir, rec.id)
 		fp, err := ca.IssueClient(out, rec.id, rec.role, devcert.LeafValidity())
 		if err != nil {
@@ -131,7 +131,7 @@ func (e *env) routerFile(t *testing.T) *router.File {
 	if err := os.WriteFile(identPath, []byte(idents.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	grants := "grants:\n  - device: device-a\n    gcs: gcs-a\n    mode: full-duplex\n"
+	grants := "grants:\n  - dm_link: device-a\n    gcs: gcs-a\n    mode: full-duplex\n"
 	if err := os.WriteFile(grantPath, []byte(grants), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestLabRoundTripAndReconnectDrop(t *testing.T) {
 
 	if !waitUntil(2*time.Second, func() bool {
 		st := r.Stats()
-		return st.Devices == 1 && st.GCS == 1 && st.Sessions == 1
+		return st.DMLinks == 1 && st.GCS == 1 && st.Sessions == 1
 	}) {
 		t.Fatalf("router stats = %+v", r.Stats())
 	}

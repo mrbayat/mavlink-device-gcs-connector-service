@@ -118,7 +118,7 @@ func (e *env) routerFile(t *testing.T, grants [][2]string) *router.File {
 		gbody += "  []\n"
 	}
 	for _, g := range grants {
-		gbody += fmt.Sprintf("  - device: %s\n    gcs: %s\n    mode: full-duplex\n", g[0], g[1])
+		gbody += fmt.Sprintf("  - dm_link: %s\n    gcs: %s\n    mode: full-duplex\n", g[0], g[1])
 	}
 	identPath := filepath.Join(dir, "identities.yaml")
 	grantPath := filepath.Join(dir, "grants.yaml")
@@ -641,7 +641,7 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 func TestLocalFrameRoundTrip(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 
 	link, toAgent, fromAgent := newPipes()
@@ -690,7 +690,7 @@ func TestLocalFrameRoundTrip(t *testing.T) {
 }
 
 func TestFrameBeforeSessionOKDropped(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 	link, toAgent, fromAgent := newPipes()
 	startAgent(t, e.agentFile(r.Addr().String()), e.deviceTLS(), agent.WithLink(link))
@@ -724,7 +724,7 @@ func TestFrameBeforeSessionOKDropped(t *testing.T) {
 }
 
 func TestDeviceOfflineThenSession(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 	hold := newBackoffHold(t)
 	conn := startConnector(t, e.connectorFile(r.Addr().String()), e.gcsTLS(), WithSleeper(hold.Sleep))
@@ -750,7 +750,7 @@ func TestDeviceOfflineThenSession(t *testing.T) {
 }
 
 func TestReconnectDropsOfflineFrames(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 	proxy := startProxy(t, r.Addr().String())
 
@@ -802,7 +802,7 @@ func TestReconnectDropsOfflineFrames(t *testing.T) {
 }
 
 func TestForeignCANotRegistered(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 
 	other, err := devcert.InitCA(filepath.Join(e.dir, "other-ca"))
@@ -899,7 +899,7 @@ func TestBackoffSequenceUsesSleeper(t *testing.T) {
 }
 
 func TestSecondLocalClientTakesOver(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 	link, _, fromAgent := newPipes()
 	startAgent(t, e.agentFile(r.Addr().String()), e.deviceTLS(), agent.WithLink(link))
@@ -939,7 +939,7 @@ func TestSecondLocalClientTakesOver(t *testing.T) {
 }
 
 func TestDeadAfterSilenceUsesClock(t *testing.T) {
-	e := setupEnv(t, idRec{"gcs-a", mtls.RoleGCS}, idRec{"device-a", mtls.RoleDevice})
+	e := setupEnv(t, idRec{"gcs-a", mtls.RoleGCS}, idRec{"device-a", mtls.RoleDMLink})
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		Certificates: []tls.Certificate{e.cert},
@@ -992,7 +992,7 @@ func TestDeadAfterSilenceUsesClock(t *testing.T) {
 }
 
 func TestRevokeGrantDropsLocalAndKeepsAgent(t *testing.T) {
-	e := setupEnv(t, idRec{"device-a", mtls.RoleDevice}, idRec{"gcs-a", mtls.RoleGCS})
+	e := setupEnv(t, idRec{"device-a", mtls.RoleDMLink}, idRec{"gcs-a", mtls.RoleGCS})
 	r := e.startRouter(t, [][2]string{{"device-a", "gcs-a"}})
 	link, _, fromAgent := newPipes()
 	startAgent(t, e.agentFile(r.Addr().String()), e.deviceTLS(), agent.WithLink(link))

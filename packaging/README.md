@@ -21,7 +21,7 @@ make zip-windows
 - `dist/mavlink-device-gcs-connector.exe`
 - `dist/mavlink-device-gcs-connector_<VERSION>_windows_amd64.zip`
 
-محتویات zip (ریشهٔ آرشیو): `mavlink-device-gcs-connector.exe`، `connector.yaml.example`، `install.ps1`، `uninstall.ps1`، `OPS.md`.
+محتویات zip (ریشهٔ آرشیو): `mavlink-device-gcs-connector.exe`، `connector.yaml.example`، `connector-video.yaml.example`، `MISSION-PLANNER-VIDEO.md`، `install.ps1`، `uninstall.ps1`، `OPS.md`.
 
 `dist/` commit نمی‌شود. نسخه از فایل ریشهٔ `VERSION` خوانده می‌شود. PEM واقعی داخل بسته نیست.
 

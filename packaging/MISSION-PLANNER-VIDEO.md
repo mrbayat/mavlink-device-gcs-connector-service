@@ -1,0 +1,64 @@
+# Mission Planner HUD video (Phase 3)
+
+The GCS Connector video process watches the Video Service over **WHEP**, rewrites the RTP payload type to **96**, and **sends** packets to `127.0.0.1:5600`. Mission Planner’s GStreamer HUD source **listens** on that address.
+
+Run video as a **separate process** from the MAVLink connector:
+
+```text
+gcs-connector.exe video --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
+```
+
+On macOS/Linux (dev):
+
+```text
+go run ./cmd/gcs-connector video --config configs/connector-video.yaml
+```
+
+Preflight:
+
+```text
+gcs-connector video --check --config …
+```
+
+## Mission Planner steps
+
+1. Start `gcs-connector video` (and confirm status logs show `state=streaming`).
+2. In Mission Planner: HUD → right-click → **Video** → **Set GStreamer Source**.
+3. Paste this pipeline exactly (ARCHITECTURE §7):
+
+```text
+udpsrc address=127.0.0.1 port=5600 caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" ! rtph264depay ! h264parse ! avdec_h264 ! queue max-size-buffers=1 leaky=2 ! videoconvert ! video/x-raw,format=BGRA ! appsink name=outsink sync=false max-buffers=1 drop=true
+```
+
+4. Confirm the picture in the HUD.
+
+## Verify without Mission Planner
+
+From `tools/video/` (or with an absolute path to `stream.sdp`):
+
+```bash
+ffplay -protocol_whitelist file,udp,rtp -fflags nobuffer -flags low_delay stream.sdp
+```
+
+GStreamer equivalent:
+
+```bash
+gst-launch-1.0 -v udpsrc address=127.0.0.1 port=5600 caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" ! rtph264depay ! h264parse ! avdec_h264 ! autovideosink sync=false
+```
+
+## Firewall
+
+- The connector **sends** to localhost:5600. No inbound firewall rule is required for 5600.
+- Outbound to the Video Service is required: **TCP 8889** (WHEP HTTP) and **UDP 8189** (WebRTC ICE).
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Grey / frozen frames | Waiting for next IDR (GOP ≈ 1 s on the Pi). PLI from the connector does **not** reach the Pi (SRT ingest). |
+| No picture in MP | GStreamer not installed/bundled with MP; wrong pipeline; video process not streaming; MP listening on a different port. |
+| ffplay works, MP does not | MP GStreamer plugins / pipeline string; try restarting only the video process (MP can keep listening). |
+| Windows Firewall prompts | Allow outbound to the Video Service host for the connector binary. |
+| `video --check` fails WHEP | MediaMTX not up, wrong `whep_base_url`, or LAN routing. |
+
+Live Windows config convention: `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` (same ProgramData tree as the MAVLink connector).

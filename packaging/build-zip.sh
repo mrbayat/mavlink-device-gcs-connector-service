@@ -25,6 +25,8 @@ trap cleanup EXIT
 
 cp dist/mavlink-device-gcs-connector.exe "$stage/"
 cp packaging/connector.yaml.example "$stage/"
+cp packaging/connector-video.yaml.example "$stage/"
+cp packaging/MISSION-PLANNER-VIDEO.md "$stage/"
 cp packaging/scripts/install.ps1 "$stage/"
 cp packaging/scripts/uninstall.ps1 "$stage/"
 cp packaging/OPS.md "$stage/"
@@ -35,6 +37,8 @@ rm -f "$zip_path"
   zip -X "$root/$zip_path" \
     mavlink-device-gcs-connector.exe \
     connector.yaml.example \
+    connector-video.yaml.example \
+    MISSION-PLANNER-VIDEO.md \
     install.ps1 \
     uninstall.ps1 \
     OPS.md
