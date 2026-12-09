@@ -36,7 +36,7 @@ func mustAccept(t *testing.T, o *streamOutput, pkt *rtp.Packet, attr interceptor
 }
 
 func TestOutputPreservesGapsAndDropsForeign(t *testing.T) {
-	o := newStreamOutput()
+	o := newStreamOutputWith(0, 512, realClock{})
 	o.beginSession()
 	payload := []byte{0x01, 0x02, 0x03, 0x04}
 
@@ -83,7 +83,7 @@ func TestOutputPreservesGapsAndDropsForeign(t *testing.T) {
 }
 
 func TestOutputContinuousAcrossSessions(t *testing.T) {
-	o := newStreamOutput()
+	o := newStreamOutputWith(0, 512, realClock{})
 	o.beginSession()
 	payload := []byte{0x01}
 	first := mustAccept(t, o, mediaPkt(0xAAAA, 96, 1000, 500000, payload), nil)

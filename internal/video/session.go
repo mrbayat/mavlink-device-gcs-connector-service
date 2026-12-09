@@ -51,7 +51,7 @@ type Session struct {
 	ice      atomic.Value // string
 	lastPkt  atomic.Int64
 	firstPkt atomic.Int64
-	nackSeen atomic.Uint64
+	nacksSent atomic.Uint64
 
 	pc        atomic.Pointer[webrtc.PeerConnection]
 	location  string
@@ -95,12 +95,20 @@ func (s *Session) ICEState() string {
 
 // IntervalExtras returns NACKs sent since the previous call and the selected ICE pair.
 func (s *Session) IntervalExtras() (nacks uint32, pair string) {
-	total, pair := peerMediaStats(s.pc.Load())
-	prev := uint32(s.nackSeen.Swap(uint64(total)))
-	if total >= prev {
-		return total - prev, pair
+	_, pair = peerMediaStats(s.pc.Load())
+	delta := s.nacksSent.Swap(0)
+	if delta > uint64(^uint32(0)) {
+		return ^uint32(0), pair
 	}
-	return total, pair
+	return uint32(delta), pair
+}
+
+// IntervalReorder returns reorder-buffer counters for the status line.
+func (s *Session) IntervalReorder() (recovered, lost, lateDropped, maxDepth uint64) {
+	if s.out == nil {
+		return 0, 0, 0, 0
+	}
+	return s.out.SwapReorderStats()
 }
 
 func (s *Session) Location() string {
@@ -125,7 +133,8 @@ func (s *Session) bearerToken() string {
 // Run connects via WHEP and forwards until ctx cancelled or media/PC failure.
 func (s *Session) Run(ctx context.Context) error {
 	s.out.beginSession()
-	pc, err := newRecvPeerConnection()
+	s.out.SetEmit(func(wire []byte) { s.writeUDP(wire) })
+	pc, err := newRecvPeerConnection(&s.nacksSent)
 	if err != nil {
 		return err
 	}
@@ -241,7 +250,7 @@ func (s *Session) negotiateWHEP(ctx context.Context, pc *webrtc.PeerConnection) 
 	})
 }
 
-func newRecvPeerConnection() (*webrtc.PeerConnection, error) {
+func newRecvPeerConnection(nackSent *atomic.Uint64) (*webrtc.PeerConnection, error) {
 	m := &webrtc.MediaEngine{}
 	for _, fmtp := range h264FMTPs {
 		if err := m.RegisterCodec(webrtc.RTPCodecParameters{
@@ -261,10 +270,20 @@ func newRecvPeerConnection() (*webrtc.PeerConnection, error) {
 		}
 	}
 	i := &interceptor.Registry{}
-	if err := webrtc.RegisterDefaultInterceptors(m, i); err != nil {
+	if nackSent == nil {
+		nackSent = new(atomic.Uint64)
+	}
+	drop := newDebugDropFactory()
+	if err := registerVideoInterceptors(m, i, nackSent, drop); err != nil {
 		return nil, err
 	}
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithInterceptorRegistry(i))
+	se := webrtc.SettingEngine{}
+	disableSRTPReplayForDebugDrop(&se, drop)
+	api := webrtc.NewAPI(
+		webrtc.WithMediaEngine(m),
+		webrtc.WithInterceptorRegistry(i),
+		webrtc.WithSettingEngine(se),
+	)
 	return api.NewPeerConnection(webrtc.Configuration{})
 }
 
@@ -322,14 +341,18 @@ func (s *Session) forwardTrack(ctx context.Context, track *webrtc.TrackRemote) {
 }
 
 func (s *Session) handleRTP(pkt *rtp.Packet, attr interceptor.Attributes) {
-	wire, ok := s.out.accept(pkt, attr, s.cfg.PayloadType)
-	if !ok {
-		return
+	// pushEmit holds emitMu across seq assignment + UDP write so the deadline
+	// timer cannot interleave a later out-seq ahead of this batch.
+	if s.out.pushEmit(pkt, attr, s.cfg.PayloadType, s.writeUDP) {
+		// Input gaps (what the network did), independent of reorder recovery.
+		s.gaps.Observe(pkt.SequenceNumber)
 	}
+}
+
+func (s *Session) writeUDP(wire []byte) {
 	now := time.Now().UnixNano()
 	s.firstPkt.CompareAndSwap(0, now)
 	s.lastPkt.Store(now)
-	s.gaps.Observe(pkt.SequenceNumber)
 	if _, err := s.udp.Write(wire); err != nil {
 		s.stats.sendErr.Add(1)
 		return

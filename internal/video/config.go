@@ -34,9 +34,11 @@ type rawVideo struct {
 }
 
 type rawOutput struct {
-	Host        string `yaml:"host"`
-	Port        int    `yaml:"port"`
-	PayloadType int    `yaml:"payload_type"`
+	Host              string `yaml:"host"`
+	Port              int    `yaml:"port"`
+	PayloadType       int    `yaml:"payload_type"`
+	ReorderWindow     string `yaml:"reorder_window"`
+	ReorderMaxPackets int    `yaml:"reorder_max_packets"`
 }
 
 // File is validated connector-video configuration.
@@ -45,13 +47,15 @@ type File struct {
 	Enabled          bool
 	WHEPBaseURL      string
 	StreamPath       string
-	OutputHost       string
-	OutputPort       int
-	PayloadType      uint8
-	NoMediaTimeout   time.Duration
-	StatusInterval   time.Duration
-	ICEGatherTimeout time.Duration
-	Auth             AuthConfig
+	OutputHost        string
+	OutputPort        int
+	PayloadType       uint8
+	ReorderWindow     time.Duration
+	ReorderMaxPackets int
+	NoMediaTimeout    time.Duration
+	StatusInterval    time.Duration
+	ICEGatherTimeout  time.Duration
+	Auth              AuthConfig
 }
 
 // Load reads and validates a connector-video YAML file.
@@ -78,13 +82,15 @@ func parse(raw []byte) (*File, error) {
 
 func validate(in rawVideo) (*File, error) {
 	f := &File{
-		Enabled:          true,
-		OutputHost:       "127.0.0.1",
-		OutputPort:       5600,
-		PayloadType:      96,
-		NoMediaTimeout:   3 * time.Second,
-		StatusInterval:   10 * time.Second,
-		ICEGatherTimeout: 5 * time.Second,
+		Enabled:           true,
+		OutputHost:        "127.0.0.1",
+		OutputPort:        5600,
+		PayloadType:       96,
+		ReorderWindow:     defaultReorderWindow,
+		ReorderMaxPackets: defaultReorderMaxPackets,
+		NoMediaTimeout:    3 * time.Second,
+		StatusInterval:    10 * time.Second,
+		ICEGatherTimeout:  5 * time.Second,
 	}
 	if in.Enabled != nil {
 		f.Enabled = *in.Enabled
@@ -102,6 +108,16 @@ func validate(in rawVideo) (*File, error) {
 			return nil, fmt.Errorf("%w: output.payload_type out of range", ErrInvalidConfig)
 		}
 		f.PayloadType = uint8(in.Output.PayloadType)
+	}
+	if in.Output.ReorderMaxPackets > 0 {
+		f.ReorderMaxPackets = in.Output.ReorderMaxPackets
+	}
+	if in.Output.ReorderWindow != "" {
+		d, err := time.ParseDuration(in.Output.ReorderWindow)
+		if err != nil || d < 0 || d > maxReorderWindow {
+			return nil, fmt.Errorf("%w: output.reorder_window must be 0–%s", ErrInvalidConfig, maxReorderWindow)
+		}
+		f.ReorderWindow = d
 	}
 
 	var err error

@@ -40,7 +40,7 @@ func NewSupervisor(cfg *File, stderr io.Writer) (*Supervisor, error) {
 		cfg:  cfg,
 		log:  log,
 		whep: whep,
-		out:  newStreamOutput(),
+		out:  newStreamOutputWith(cfg.ReorderWindow, cfg.ReorderMaxPackets, realClock{}),
 	}, nil
 }
 
@@ -173,11 +173,13 @@ func (s *Supervisor) emitStatus() {
 	var nacks uint32
 	pair := ""
 	age := ""
+	var recovered, lost, lateDropped, reorderDepth uint64
 	if sess != nil {
 		state = string(sess.State())
 		ice = sess.ICEState()
 		pkts, bytes, gaps, sendErr = sess.SwapInterval()
 		nacks, pair = sess.IntervalExtras()
+		recovered, lost, lateDropped, reorderDepth = sess.IntervalReorder()
 		if n := sess.LastPacketUnixNano(); n > 0 {
 			age = time.Since(time.Unix(0, n)).Round(time.Millisecond).String()
 		}
@@ -202,6 +204,10 @@ func (s *Supervisor) emitStatus() {
 		"seq_gaps", strconv.FormatUint(gaps, 10),
 		"send_errors", strconv.FormatUint(sendErr, 10),
 		"nacks_sent", strconv.FormatUint(uint64(nacks), 10),
+		"recovered", strconv.FormatUint(recovered, 10),
+		"lost", strconv.FormatUint(lost, 10),
+		"late_dropped", strconv.FormatUint(lateDropped, 10),
+		"reorder_max_depth", strconv.FormatUint(reorderDepth, 10),
 		"dropped_foreign", strconv.FormatUint(s.out.SwapDropped(), 10),
 		"reconnects", strconv.FormatUint(s.reconnects.Load(), 10),
 		"ice", ice,

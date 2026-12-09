@@ -61,7 +61,7 @@ Default `auth.mode` is **token**. The process uses the same client certificate a
 
 | Symptom | Likely cause |
 |---|---|
-| Grey / frozen frames | Waiting for next IDR (GOP ≈ 1 s on the Pi). PLI from the connector does **not** reach the Pi (SRT ingest). |
+| Grey / frozen frames | Waiting for next IDR (GOP ≈ 1 s on the Pi). PLI from the connector does **not** reach the Pi (SRT ingest). Loss on the **Pi → Video Service** leg is handled by SRT, not here. Loss on **Video Service → Connector** that is repaired by NACK inside `output.reorder_window` (default 100 ms) is recovered (`recovered` in the status line). Losses that outlive the window still show until the next IDR (`lost`). |
 | No picture in MP | GStreamer not installed/bundled with MP; wrong pipeline; video process not streaming; MP listening on a different port. |
 | ffplay works, MP does not | MP GStreamer plugins / pipeline string; try restarting only the video process (MP can keep listening). |
 | Windows Firewall prompts | Allow outbound to the Video Service host for the connector binary. |
@@ -69,6 +69,8 @@ Default `auth.mode` is **token**. The process uses the same client certificate a
 | `event=token_denied` | Certificate not in the published policy, wrong `path` (DM Link id), or no active Connection grant for this GCS. |
 | `event=token_unavailable` | video-control has no policy loaded yet (publish a snapshot / wait for Kafka). |
 | `event=session_end reason=unauthorized` | WHEP returned 401/403, or token fetch was denied; reconnect backoff then retry with a fresh token. |
-| ffplay: `missed` / `bad cseq` / `dropping old` after a reconnect | Fixed: one output SSRC, continuous sequence, timestamps that do not go backwards. Duplicate or backwards input sequence numbers are still dropped, so NACK repair and reordering are not recovered on this output. A bounded reorder buffer is a follow-up after the first real-internet test. |
+| ffplay: `missed` / `bad cseq` / `dropping old` after a reconnect | Fixed: one output SSRC, continuous sequence, timestamps that do not go backwards. |
+| Status `seq_gaps` vs `lost` | `seq_gaps` = gaps seen on the WHEP input. `lost` = packets the reorder buffer gave up on (what Mission Planner actually misses). `recovered` = late/NACK packets that filled a gap in time. |
+| Diagnostic packet drops | Env `MAVLINK_VIDEO_DEBUG_DROP_PERCENT` (1–50) only — not a YAML key. Drops inbound RTP before NACK generation; also disables SRTP replay protection for that process (`SRTP replay protection disabled — DEBUG ONLY`). Never ship enabled. |
 
 Live Windows config convention: `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` (same ProgramData tree as the MAVLink connector).
