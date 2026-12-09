@@ -26,6 +26,7 @@ type rawVideo struct {
 	Enabled          *bool     `yaml:"enabled"`
 	WHEPBaseURL      string    `yaml:"whep_base_url"`
 	Path             string    `yaml:"path"`
+	Auth             rawAuth   `yaml:"auth"`
 	Output           rawOutput `yaml:"output"`
 	NoMediaTimeout   string    `yaml:"no_media_timeout"`
 	StatusInterval   string    `yaml:"status_interval"`
@@ -50,6 +51,7 @@ type File struct {
 	NoMediaTimeout   time.Duration
 	StatusInterval   time.Duration
 	ICEGatherTimeout time.Duration
+	Auth             AuthConfig
 }
 
 // Load reads and validates a connector-video YAML file.
@@ -126,6 +128,11 @@ func validate(in rawVideo) (*File, error) {
 	if f.OutputPort <= 0 || f.OutputPort > 65535 {
 		return nil, fmt.Errorf("%w: output.port", ErrInvalidConfig)
 	}
+	auth, err := resolveAuth(in.Auth)
+	if err != nil {
+		return nil, err
+	}
+	f.Auth = auth
 	return f, nil
 }
 

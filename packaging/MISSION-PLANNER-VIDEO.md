@@ -51,6 +51,12 @@ gst-launch-1.0 -v udpsrc address=127.0.0.1 port=5600 caps="application/x-rtp,med
 - The connector **sends** to localhost:5600. No inbound firewall rule is required for 5600.
 - Outbound to the Video Service is required: **TCP 8889** (WHEP HTTP) and **UDP 8189** (WebRTC ICE).
 
+## Auth (Phase 6b)
+
+Default `auth.mode` is **token**. The process uses the same client certificate as the MAVLink connector, fetches a short-lived read token from `https://…:8443/v1/token`, and sends `Authorization: Bearer <token>` on every WHEP POST. Tokens are never logged.
+
+`auth.mode: none` is DEV ONLY (open Phase 1 stack) and logs `auth disabled — DEV ONLY`.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -60,6 +66,9 @@ gst-launch-1.0 -v udpsrc address=127.0.0.1 port=5600 caps="application/x-rtp,med
 | ffplay works, MP does not | MP GStreamer plugins / pipeline string; try restarting only the video process (MP can keep listening). |
 | Windows Firewall prompts | Allow outbound to the Video Service host for the connector binary. |
 | `video --check` fails WHEP | MediaMTX not up, wrong `whep_base_url`, or LAN routing. |
+| `event=token_denied` | Certificate not in the published policy, wrong `path` (DM Link id), or no active Connection grant for this GCS. |
+| `event=token_unavailable` | video-control has no policy loaded yet (publish a snapshot / wait for Kafka). |
+| `event=session_end reason=unauthorized` | WHEP returned 401/403, or token fetch was denied; reconnect backoff then retry with a fresh token. |
 | ffplay: `missed` / `bad cseq` / `dropping old` after a reconnect | Fixed: one output SSRC, continuous sequence, timestamps that do not go backwards. Duplicate or backwards input sequence numbers are still dropped, so NACK repair and reordering are not recovered on this output. A bounded reorder buffer is a follow-up after the first real-internet test. |
 
 Live Windows config convention: `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` (same ProgramData tree as the MAVLink connector).

@@ -2,9 +2,11 @@ package video
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -23,13 +25,23 @@ type Supervisor struct {
 	out        *streamOutput
 }
 
-func NewSupervisor(cfg *File, stderr io.Writer) *Supervisor {
+func NewSupervisor(cfg *File, stderr io.Writer) (*Supervisor, error) {
+	log := newLogger(stderr)
+	whep, err := newWHEPClient(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Auth.Mode == AuthModeNone {
+		log.event("event", "auth_disabled", "note", "DEV ONLY")
+	} else if u, err := url.Parse(cfg.WHEPBaseURL); err == nil && u.Scheme == "http" {
+		log.event("event", "warn_plaintext_whep", "note", "token sent over plaintext HTTP")
+	}
 	return &Supervisor{
 		cfg:  cfg,
-		log:  newLogger(stderr),
-		whep: newWHEPClient(),
+		log:  log,
+		whep: whep,
 		out:  newStreamOutput(),
-	}
+	}, nil
 }
 
 func (s *Supervisor) Reconnects() uint64 { return s.reconnects.Load() }
@@ -82,7 +94,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		}
 		reason := "unknown"
 		if err != nil {
-			reason = err.Error()
+			reason = sessionEndReason(err)
 		}
 		delay := backoffDelay(attempt, randUnit())
 		s.log.event("event", "session_end", "reason", reason,
@@ -92,6 +104,19 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		if !sleepCtx(ctx, delay) {
 			return nil
 		}
+	}
+}
+
+func sessionEndReason(err error) string {
+	switch {
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrTokenDenied):
+		return "unauthorized"
+	case errors.Is(err, ErrStreamOffline):
+		return "stream offline"
+	case errors.Is(err, ErrTokenUnavailable):
+		return "token_unavailable"
+	default:
+		return err.Error()
 	}
 }
 
@@ -161,6 +186,14 @@ func (s *Supervisor) emitStatus() {
 	if sec <= 0 {
 		sec = 1
 	}
+	authMode := AuthModeNone
+	var tokenErrs uint64
+	if s.whep != nil && s.whep.tokens != nil {
+		authMode = s.whep.tokens.Mode()
+		tokenErrs = s.whep.tokens.SwapErrors()
+	} else if s.cfg != nil {
+		authMode = s.cfg.Auth.Mode
+	}
 	s.log.event(
 		"event", "status",
 		"state", state,
@@ -174,5 +207,7 @@ func (s *Supervisor) emitStatus() {
 		"ice", ice,
 		"ice_pair", pair,
 		"since_last_packet", age,
+		"auth", authMode,
+		"token_errors", strconv.FormatUint(tokenErrs, 10),
 	)
 }

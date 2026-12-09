@@ -1,9 +1,18 @@
 video:
   enabled: true
-  # Placeholder only. .invalid does not resolve; set this to the Video Service host.
-  # Video Service WebRTC HTTP (MediaMTX). Phase 3: no auth.
+  # Video Service WebRTC HTTP (MediaMTX WHEP).
   whep_base_url: "http://video-service.invalid:8889"
   path: "dm/pi01/cam0"
+  auth:
+    # Default is token (secure). Use mode: none only for the open Phase 1 stack.
+    mode: token
+    token_url: "https://video-service.invalid:8443/v1/token"
+    server_name: ""
+    # Defaults match the MAVLink connector certs on Windows.
+    ca_file:   "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\ca.pem"
+    cert_file: "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\client.pem"
+    key_file:  "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\client.key"
+    timeout: 5s
   output:
     # Mission Planner HUD listens here. Keep loopback (invariant I7).
     host: "127.0.0.1"

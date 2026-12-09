@@ -2,6 +2,7 @@ package video
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -26,7 +27,11 @@ func Run(configPath string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	sup := NewSupervisor(cfg, stderr)
+	sup, err := NewSupervisor(cfg, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "supervisor: %v\n", err)
+		return 1
+	}
 	if err := sup.Run(ctx); err != nil {
 		fmt.Fprintf(stderr, "supervisor: %v\n", err)
 		return 1
@@ -35,7 +40,7 @@ func Run(configPath string, stderr io.Writer) int {
 	return 0
 }
 
-// Check validates config, resolves the output host, and probes whep_base_url.
+// Check validates config, resolves the output host, probes whep_base_url, and may fetch a read token.
 func Check(configPath string, stdout, stderr io.Writer) int {
 	cfg, err := Load(configPath)
 	if err != nil {
@@ -43,7 +48,7 @@ func Check(configPath string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "OK config %s\n", configPath)
-	fmt.Fprintf(stdout, "  whep=%s path=%s\n", cfg.WHEPBaseURL, cfg.StreamPath)
+	fmt.Fprintf(stdout, "  whep=%s path=%s auth=%s\n", cfg.WHEPBaseURL, cfg.StreamPath, cfg.Auth.Mode)
 	fmt.Fprintf(stdout, "  output=%s pt=%d\n", cfg.OutputAddr(), cfg.PayloadType)
 	if !cfg.OutputIsLoopback() {
 		fmt.Fprintf(stdout, "WARN output host is not loopback (%s); invariant I7 prefers 127.0.0.1\n", cfg.OutputHost)
@@ -55,7 +60,12 @@ func Check(configPath string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "OK resolve %s\n", cfg.OutputAddr())
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client, err := whepHTTPClient(cfg.Auth, cfg.WHEPBaseURL)
+	if err != nil {
+		fmt.Fprintf(stderr, "FAIL whep client: %v\n", err)
+		return 1
+	}
+	client.Timeout = 5 * time.Second
 	req, err := http.NewRequest(http.MethodGet, cfg.WHEPBaseURL, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "FAIL whep request: %v\n", err)
@@ -68,8 +78,38 @@ func Check(configPath string, stdout, stderr io.Writer) int {
 	}
 	_ = resp.Body.Close()
 	fmt.Fprintf(stdout, "OK whep_base_url HTTP %d\n", resp.StatusCode)
+
+	if cfg.Auth.Mode == AuthModeToken {
+		if code := checkToken(cfg, stdout, stderr); code != 0 {
+			return code
+		}
+	} else {
+		fmt.Fprintf(stdout, "OK auth mode=none (DEV ONLY; skipped token request)\n")
+	}
 	fmt.Fprintf(stdout, "CHECK: PASS\n")
 	return 0
+}
+
+func checkToken(cfg *File, stdout, stderr io.Writer) int {
+	log := newLogger(io.Discard)
+	client := newTokenClient(cfg.Auth, log)
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.Auth.Timeout+time.Second)
+	defer cancel()
+	_, err := client.Fetch(ctx, tokenActionRead, cfg.StreamPath)
+	switch {
+	case err == nil:
+		fmt.Fprintf(stdout, "OK token read HTTP 200\n")
+		return 0
+	case errors.Is(err, ErrTokenDenied):
+		fmt.Fprintf(stderr, "FAIL token read HTTP 403 (denied)\n")
+		return 1
+	case errors.Is(err, ErrTokenUnavailable):
+		fmt.Fprintf(stderr, "FAIL token read HTTP 503 (unavailable)\n")
+		return 1
+	default:
+		fmt.Fprintf(stderr, "FAIL token read: %v\n", err)
+		return 1
+	}
 }
 
 // DefaultConfigPath is the conventional live config location.

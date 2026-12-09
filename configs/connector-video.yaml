@@ -1,7 +1,8 @@
 video:
   enabled: true
-  # Placeholder only. .invalid does not resolve; set this to the Video Service host.
-  whep_base_url: "http://video-service.invalid:8889"
+  auth:
+    mode: none   # DEV ONLY open stack; production uses mode: token
+  whep_base_url: "http://127.0.0.1:8889"
   path: "dm/pi01/cam0"
   output:
     host: "127.0.0.1"

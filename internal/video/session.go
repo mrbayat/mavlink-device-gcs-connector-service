@@ -55,6 +55,7 @@ type Session struct {
 
 	pc        atomic.Pointer[webrtc.PeerConnection]
 	location  string
+	bearer    string
 	mu        sync.Mutex
 	forwarded atomic.Bool
 }
@@ -108,10 +109,17 @@ func (s *Session) Location() string {
 	return s.location
 }
 
-func (s *Session) setLocation(loc string) {
+func (s *Session) setLocation(loc, bearer string) {
 	s.mu.Lock()
 	s.location = loc
+	s.bearer = bearer
 	s.mu.Unlock()
+}
+
+func (s *Session) bearerToken() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bearer
 }
 
 // Run connects via WHEP and forwards until ctx cancelled or media/PC failure.
@@ -224,7 +232,7 @@ func (s *Session) negotiateWHEP(ctx context.Context, pc *webrtc.PeerConnection) 
 	if err != nil {
 		return err
 	}
-	s.setLocation(res.Location)
+	s.setLocation(res.Location, res.Token)
 	s.log.event("event", "whep_connected", "location", res.Location)
 
 	return pc.SetRemoteDescription(webrtc.SessionDescription{
@@ -332,12 +340,13 @@ func (s *Session) handleRTP(pkt *rtp.Packet, attr interceptor.Attributes) {
 
 func (s *Session) shutdown() {
 	loc := s.Location()
+	bearer := s.bearerToken()
 	if pc := s.pc.Load(); pc != nil {
 		_ = pc.Close()
 	}
 	if loc != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = s.whep.DeleteSession(ctx, loc)
+		_ = s.whep.DeleteSession(ctx, loc, bearer)
 		cancel()
 		s.log.event("event", "whep_deleted", "location", loc)
 	}

@@ -213,6 +213,8 @@ func TestIntegrationWHEPForwardAndReconnect(t *testing.T) {
 	cfgPath := filepath.Join(dir, "video.yaml")
 	content := fmt.Sprintf(`
 video:
+  auth:
+    mode: none
   whep_base_url: %q
   path: "dm/pi01/cam0"
   output:
@@ -234,7 +236,10 @@ video:
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var logBuf lockedBuffer
-	sup := NewSupervisor(cfg, &logBuf)
+	sup, err := NewSupervisor(cfg, &logBuf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- sup.Run(ctx) }()
 
@@ -339,7 +344,10 @@ func TestIntegrationContinuousAcrossReconnect(t *testing.T) {
 	cfg := testVideoConfig(t, srv.URL, udpLn.LocalAddr().(*net.UDPAddr).Port)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sup := NewSupervisor(cfg, io.Discard)
+	sup, err := NewSupervisor(cfg, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
 	go func() { _ = sup.Run(ctx) }()
 
 	buf := make([]byte, 1500)
@@ -416,6 +424,8 @@ func testVideoConfig(t *testing.T, base string, port int) *File {
 	cfgPath := filepath.Join(dir, "video.yaml")
 	content := fmt.Sprintf(`
 video:
+  auth:
+    mode: none
   whep_base_url: %q
   path: "dm/pi01/cam0"
   output:

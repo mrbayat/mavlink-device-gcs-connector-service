@@ -23,6 +23,8 @@ func TestLoadDefaults(t *testing.T) {
 	path := filepath.Join(dir, "video.yaml")
 	content := []byte(`
 video:
+  auth:
+    mode: none
   whep_base_url: "http://192.168.1.120:8889"
   path: "dm/pi01/cam0"
 `)
@@ -41,6 +43,22 @@ video:
 	}
 	if !f.OutputIsLoopback() {
 		t.Fatal("expected loopback")
+	}
+	if f.Auth.Mode != AuthModeNone {
+		t.Fatalf("auth.mode=%s", f.Auth.Mode)
+	}
+}
+
+func TestAuthDefaultRequiresTokenURL(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "video.yaml")
+	_ = os.WriteFile(path, []byte(`
+video:
+  whep_base_url: "http://127.0.0.1:8889"
+  path: "dm/pi01/cam0"
+`), 0o644)
+	if _, err := Load(path); err == nil {
+		t.Fatal("default token mode without token_url must fail")
 	}
 }
 
