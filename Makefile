@@ -1,4 +1,5 @@
-.PHONY: binary-windows zip-windows probe probe-all test-probe test vet build build-all dist-video-gcs check-ascii
+.PHONY: binary-windows zip-windows probe probe-all test-probe test vet build build-all \
+	dist-video-gcs check-ascii test-install-video
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 
@@ -11,8 +12,11 @@ zip-windows:
 check-ascii:
 	./packaging/check-ascii.sh
 
+test-install-video: check-ascii
+	python3 packaging/install-video-test.py
+
 # Staging pack: windows/amd64 video exe + install.ps1 + docs + mavlink-probe.
-dist-video-gcs: check-ascii
+dist-video-gcs: test-install-video
 	mkdir -p dist/video-gcs-$(VERSION)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
 		-o dist/video-gcs-$(VERSION)/mavlink-device-gcs-connector-video.exe ./cmd/gcs-connector
@@ -23,12 +27,13 @@ dist-video-gcs: check-ascii
 	printf '%s\n' \
 		'# GCS connector video staging pack' \
 		'' \
-		'On a PC with the MAVLink connector already installed (PowerShell as Admin):' \
+		'On a PC with the MAVLink connector already installed (elevated Admin PowerShell):' \
 		'' \
 		'  .\\install-video.ps1 -Check' \
 		'  .\\install-video.ps1' \
 		'' \
-		'Defaults: reorder_window 300ms. No Windows service (Phase 10).' \
+		'Defaults: reorder_window 300ms. Desktop shortcut requires UAC (Run as administrator).' \
+		'No Windows service (Phase 10).' \
 		> dist/video-gcs-$(VERSION)/README.md
 	cd dist && zip -r video-gcs-$(VERSION).zip video-gcs-$(VERSION)
 	@echo "wrote dist/video-gcs-$(VERSION).zip"

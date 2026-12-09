@@ -10,14 +10,18 @@ The GCS Connector video process watches the Video Service over **WHEP**, rewrite
 .\install-video.ps1
 ```
 
-This copies a **separate** exe under `...\mavlink-device-gcs-connector\video\`, writes `connector-video.yaml` from `connector.yaml` (`device` → `path: dm/<device>/cam0`, `https://` WHEP + token), runs `video --check`, and creates:
+This copies a **separate** exe under `...\mavlink-device-gcs-connector\video\`, writes `connector-video.yaml` from `connector.yaml` (`device` → `path: dm/<device>/cam0`, `https://` WHEP + token), runs `video --check` as **elevated Administrator**, and creates:
 
 | Artifact | Location |
 |---|---|
 | Video exe | `C:\Program Files\mavlink-device-gcs-connector\video\mavlink-device-gcs-connector-video.exe` |
 | Config | `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` |
-| Launcher | `...\video\start-video.cmd` (appends to `video.log`, rotates at 5 MiB) |
-| Shortcut | Desktop `MAVLink Video.lnk` → `start-video.cmd` |
+| Launcher | `...\video\start-video.cmd` (requires elevation; appends to `video.log`, rotates at 5 MiB) |
+| Shortcut | Desktop `MAVLink Video.lnk` → `start-video.cmd` with **Run as administrator** |
+
+**UAC is expected.** The Desktop shortcut is marked Run as administrator. Accept the UAC prompt when starting video. The MAVLink `packaging/scripts/install.ps1` creates the ProgramData `certs` directory while elevated (`#Requires -RunAsAdministrator`) and does **not** set an explicit ACL; a non-elevated user gets `Access is denied` on the cert files. This pack does **not** loosen those ACLs. The installer’s CHECK only passes under the same elevated identity the shortcut uses after UAC.
+
+If video exits with an error, `start-video.cmd` prints the exit code, the last 20 lines of `video.log`, and pauses (the window will not close silently).
 
 **No Windows service in this pack** (Phase 10).
 
