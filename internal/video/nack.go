@@ -10,10 +10,10 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// Default pion nack.GeneratorInterval is 100ms. With reorder_window 100ms that
-// leaves no time for NACK → MediaMTX retransmit → recovery. 20ms allows a
-// retransmission to land inside the window on LAN (<5ms RTT) and typical
-// internet paths (~20–60ms RTT).
+// Default pion nack.GeneratorInterval is 100ms. With a short reorder_window that
+// leaves little time for NACK → MediaMTX retransmit → recovery. 20ms allows a
+// retransmission to land inside the default 300ms window on LAN and typical
+// internet paths.
 const nackGeneratorInterval = 20 * time.Millisecond
 
 type nackCounterFactory struct {

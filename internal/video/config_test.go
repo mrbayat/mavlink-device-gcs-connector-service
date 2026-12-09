@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestValidatePath(t *testing.T) {
@@ -49,6 +51,48 @@ video:
 	}
 	if f.ReorderWindow != defaultReorderWindow || f.ReorderMaxPackets != defaultReorderMaxPackets {
 		t.Fatalf("reorder defaults window=%s max=%d", f.ReorderWindow, f.ReorderMaxPackets)
+	}
+}
+
+func TestInstallVideoYAMLWindowsPathsSingleQuoted(t *testing.T) {
+	// Same shape as packaging/install-video.ps1 (single-quoted Windows paths).
+	// Unmarshal only: token mode would also require the files to exist on disk.
+	content := []byte(`
+video:
+  enabled: true
+  whep_base_url: "https://mavlink.router.oracium.ir:8889"
+  path: "dm/gcs-staging/cam0"
+  auth:
+    mode: token
+    token_url: "https://mavlink.router.oracium.ir:8443/v1/token"
+    server_name: "mavlink.router.oracium.ir"
+    ca_file: 'C:\ProgramData\mavlink-device-gcs-connector\1000\certs\ca.pem'
+    cert_file: 'C:\ProgramData\mavlink-device-gcs-connector\1000\certs\client.pem'
+    key_file: 'C:\ProgramData\mavlink-device-gcs-connector\1000\certs\client.key'
+    timeout: 5s
+  output:
+    host: "127.0.0.1"
+    port: 5600
+    payload_type: 96
+    reorder_window: 300ms
+    reorder_max_packets: 512
+`)
+	var doc rawFile
+	if err := yaml.Unmarshal(content, &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := `C:\ProgramData\mavlink-device-gcs-connector\1000\certs\ca.pem`
+	if doc.Video.Auth.CAFile != want {
+		t.Fatalf("ca_file=%q", doc.Video.Auth.CAFile)
+	}
+	if doc.Video.Auth.CertFile != `C:\ProgramData\mavlink-device-gcs-connector\1000\certs\client.pem` {
+		t.Fatalf("cert_file=%q", doc.Video.Auth.CertFile)
+	}
+	if doc.Video.Output.ReorderWindow != "300ms" {
+		t.Fatalf("reorder_window=%q", doc.Video.Output.ReorderWindow)
+	}
+	if doc.Video.Auth.KeyFile != `C:\ProgramData\mavlink-device-gcs-connector\1000\certs\client.key` {
+		t.Fatalf("key_file=%q", doc.Video.Auth.KeyFile)
 	}
 }
 

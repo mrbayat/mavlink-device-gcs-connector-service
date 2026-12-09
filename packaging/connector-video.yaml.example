@@ -8,10 +8,10 @@ video:
     mode: token
     token_url: "https://video-service.invalid:8443/v1/token"
     server_name: ""
-    # Defaults match the MAVLink connector certs on Windows.
-    ca_file:   "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\ca.pem"
-    cert_file: "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\client.pem"
-    key_file:  "C:\\ProgramData\\mavlink-device-gcs-connector\\certs\\client.key"
+    # Defaults match the MAVLink connector certs on Windows (single-quoted paths).
+    ca_file:   'C:\ProgramData\mavlink-device-gcs-connector\certs\ca.pem'
+    cert_file: 'C:\ProgramData\mavlink-device-gcs-connector\certs\client.pem'
+    key_file:  'C:\ProgramData\mavlink-device-gcs-connector\certs\client.key'
     timeout: 5s
   output:
     # Mission Planner HUD listens here. Keep loopback (invariant I7).
@@ -19,8 +19,9 @@ video:
     port: 5600
     payload_type: 96
     # Wait this long for a missing/reordered packet (NACK repair) before giving up.
-    # 0 disables the buffer (Phase 3 behaviour). Max 500ms. Default 100ms.
-    reorder_window: 100ms
+    # 0 disables the buffer (Phase 3 behaviour). Max 500ms. Default 300ms.
+    # Adds no delay unless a packet is lost (buffer only holds gaps).
+    reorder_window: 300ms
     # Cap on packets held while waiting for a gap. Default 512.
     reorder_max_packets: 512
   no_media_timeout: 3s

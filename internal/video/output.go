@@ -17,7 +17,7 @@ import (
 const tsStep uint32 = 3000
 
 const (
-	defaultReorderWindow     = 100 * time.Millisecond
+	defaultReorderWindow     = 300 * time.Millisecond
 	defaultReorderMaxPackets = 512
 	maxReorderWindow         = 500 * time.Millisecond
 )
