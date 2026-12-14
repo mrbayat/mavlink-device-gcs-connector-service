@@ -58,6 +58,9 @@ $LogPrefix = '[mavlink-device-gcs-connector-install]'
 $InstalledInstaller = Join-Path (Join-Path $BinDir 'installer') 'install.ps1'
 $StartMenuShortcutName = 'MAVLink GCS Connector.lnk'
 
+# Read once at start: a reinstall run from the installed copy deletes that
+# file while this script is still running from it.
+$script:SelfText = [IO.File]::ReadAllText($PSCommandPath)
 $script:Mode = ''
 $script:Pkg = $null
 $script:TempDirs = New-Object System.Collections.Generic.List[string]
@@ -699,7 +702,8 @@ function Get-StartMenuShortcutPath {
 # create it must not fail an install that otherwise worked.
 function Install-SetupEntry {
     try {
-        Copy-FileAtomic -Source $PSCommandPath -Destination $InstalledInstaller
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstalledInstaller) | Out-Null
+        [IO.File]::WriteAllText($InstalledInstaller, $script:SelfText, [Text.Encoding]::ASCII)
         $lnk = Get-StartMenuShortcutPath
         if (-not $lnk) { return }
         $shell = New-Object -ComObject WScript.Shell
