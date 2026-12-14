@@ -25,19 +25,52 @@ func Run(configPath string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "video.enabled=false; exiting\n")
 		return 0
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	sup, err := NewSupervisor(cfg, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "supervisor: %v\n", err)
 		return 1
 	}
-	if err := sup.Run(ctx); err != nil {
+	if err := runUntilStop(sup.Run); err != nil {
 		fmt.Fprintf(stderr, "supervisor: %v\n", err)
 		return 1
 	}
 	newLogger(stderr).event("event", "stopped")
 	return 0
+}
+
+// runUntilSignal runs fn until SIGINT/SIGTERM (console use on every OS).
+func runUntilSignal(fn func(context.Context) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return fn(ctx)
+}
+
+// errEndedUnasked is a supervisor that returned without being told to stop.
+var errEndedUnasked = errors.New("video: supervisor ended without a stop request")
+
+// superviseUntil runs fn until it returns or stop is closed. After a stop
+// request it cancels fn and waits at most grace for it to return.
+// requested reports whether the end was asked for; when it was not, err is
+// never nil, so a service manager can treat it as a failure and restart.
+func superviseUntil(stop <-chan struct{}, fn func(context.Context) error, grace time.Duration) (err error, requested bool) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fn(ctx) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			err = errEndedUnasked
+		}
+		return err, false
+	case <-stop:
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(grace):
+		}
+		return nil, true
+	}
 }
 
 // Check validates config, resolves the output host, probes whep_base_url, and may fetch a read token.
