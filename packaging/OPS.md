@@ -27,6 +27,12 @@ powershell -ExecutionPolicy Bypass -File .\software\installer\install.ps1 -Packa
 8. Remove everything
 9. Exit
 
+از بستهٔ Management کافی است در پوشهٔ `gcs_controller` روی `install.cmd` دو بار کلیک کنی؛ خودش دسترسی Administrator می‌گیرد و همین installer را از داخل zip اجرا می‌کند.
+
+بعد از نصب، منو بدون پوشهٔ بسته هم در دسترس است: **Start menu > MAVLink GCS Connector** (وضعیت، لاگ، restart، stop، حذف).
+
+نصب ویدیو به `connector-video.yaml` داخل بسته نیاز دارد (Management آن را می‌سازد). بسته‌ای که آن را ندارد فقط «MAVLink only» نصب می‌شود.
+
 غیرتعاملی:
 
 ```powershell

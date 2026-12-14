@@ -12,7 +12,7 @@ Video is installed by the same installer as the MAVLink connector (see [`OPS.md`
 | Config | `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` |
 | Log | `C:\ProgramData\mavlink-device-gcs-connector\logs\video.log` (rotates at 5 MiB, one previous file kept) |
 
-`connector-video.yaml` comes from the connection package. While Management does not supply it yet, the installer derives it from `connector.yaml` (`device` -> `path: dm/<device>/cam0`, `https://` WHEP on 8889, token on 8443, `reorder_window: 300ms`). Certificate paths are written with **YAML single quotes** so Windows backslashes are not treated as escapes.
+`connector-video.yaml` comes from the connection package (Management generates it: `path: dm/<device>/cam0`, `https://` WHEP on 8889, token on 8443, `reorder_window: 300ms`). A package without it can only install MAVLink.
 
 After installing, the installer runs `video --check`. If the video server cannot be reached or refuses the ground station, the install is kept and reported as **VIDEO NOT VERIFIED** (exit code 2); the service keeps retrying.
 

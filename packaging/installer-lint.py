@@ -32,11 +32,12 @@ CMDLETS = {
     "Expand-Archive", "Get-Service", "New-Service", "Start-Service",
     "Stop-Service", "Restart-Service", "Get-Process", "Stop-Process",
     "Start-Sleep", "Read-Host", "Get-Acl", "Set-Acl", "Where-Object",
-    "ForEach-Object", "Select-Object", "Out-Null",
+    "ForEach-Object", "Select-Object", "Out-Null", "Start-Process",
 }
 
 AUTOMATIC = {
-    "_", "null", "true", "false", "psscriptroot", "matches", "erroractionpreference",
+    "_", "null", "true", "false", "psscriptroot", "pscommandpath", "pshome", "matches",
+    "erroractionpreference",
 }
 
 OPERATORS = {
@@ -307,9 +308,14 @@ def main() -> int:
         ("'^FAIL (token|whep reachability)'", "video --check prefixes (internal/video/check_prefixes_test.go)"),
         ("'inspect', '--config'", "inspect subcommand (cmd/gcs-connector/main.go)"),
         ("--log", "log file flag (cmd/gcs-connector/main.go)"),
+        ("has no $VideoYamlName", "video needs the package's connector-video.yaml"),
     ):
         if needle not in src:
             fail(f"installer no longer contains {needle}: {why}")
+
+    for gone in ("TRANSITIONAL", "New-DerivedVideoYaml", "$WhepPort", "$TokenPort"):
+        if gone in src:
+            fail(f"installer still contains {gone}: video config comes from the package, not from guesses")
 
     menu = re.findall(r"Write-Host '  (\d)\) ", src)
     if menu != [str(i) for i in range(1, 10)]:
