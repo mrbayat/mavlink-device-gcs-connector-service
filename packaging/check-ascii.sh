@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail if any .ps1 / .cmd under packaging/ contains a byte >= 0x80.
+# Fail if any .ps1 / .cmd under packaging/ or installer/ contains a byte >= 0x80.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail=0
@@ -18,7 +18,7 @@ PY
   else
     fail=1
   fi
-done < <(find "${ROOT}" \( -name '*.ps1' -o -name '*.cmd' \) -print0)
+done < <(find "${ROOT}" "${ROOT}/../installer" \( -name '*.ps1' -o -name '*.cmd' \) -print0)
 
 if [[ "${fail}" -ne 0 ]]; then
   echo "ASCII check failed" >&2

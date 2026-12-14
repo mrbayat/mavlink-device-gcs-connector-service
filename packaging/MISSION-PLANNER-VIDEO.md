@@ -1,40 +1,22 @@
-# Mission Planner HUD video (Phase 3 + staging)
+# Mission Planner HUD video
 
 The GCS Connector video process watches the Video Service over **WHEP**, rewrites the RTP payload type to **96**, and **sends** packets to `127.0.0.1:5600`. Mission Planner’s GStreamer HUD source **listens** on that address.
 
-## Staging install (Windows with working MAVLink connector)
+## Install (Windows)
 
-```powershell
-# From the staging zip (Admin PowerShell):
-.\install-video.ps1 -Check
-.\install-video.ps1
-```
+Video is installed by the same installer as the MAVLink connector (see [`OPS.md`](OPS.md)): menu **1** (MAVLink + video) or **3** (video only). It runs as the Windows service **`mavlink-device-gcs-connector-video`** (Automatic start, LocalSystem), so there is no shortcut, no console window and no UAC prompt, and it starts with Windows.
 
-This copies a **separate** exe under `...\mavlink-device-gcs-connector\video\`, writes `connector-video.yaml` from `connector.yaml` (`device` → `path: dm/<device>/cam0`, `https://` WHEP + token), runs `video --check` as **elevated Administrator**, and creates:
-
-| Artifact | Location |
+| Item | Location |
 |---|---|
-| Video exe | `C:\Program Files\mavlink-device-gcs-connector\video\mavlink-device-gcs-connector-video.exe` |
+| Program (same exe as MAVLink) | `C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe` |
 | Config | `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` |
-| Launcher | `...\video\start-video.cmd` (requires elevation; appends to `video.log`, rotates at 5 MiB) |
-| Shortcut | Desktop `MAVLink Video.lnk` → `start-video.cmd` with **Run as administrator** |
+| Log | `C:\ProgramData\mavlink-device-gcs-connector\logs\video.log` (rotates at 5 MiB, one previous file kept) |
 
-**UAC is expected.** The Desktop shortcut is marked Run as administrator. Accept the UAC prompt when starting video. The MAVLink `packaging/scripts/install.ps1` creates the ProgramData `certs` directory while elevated (`#Requires -RunAsAdministrator`) and does **not** set an explicit ACL; a non-elevated user gets `Access is denied` on the cert files. This pack does **not** loosen those ACLs. The installer’s CHECK only passes under the same elevated identity the shortcut uses after UAC.
+`connector-video.yaml` comes from the connection package. While Management does not supply it yet, the installer derives it from `connector.yaml` (`device` -> `path: dm/<device>/cam0`, `https://` WHEP on 8889, token on 8443, `reorder_window: 300ms`). Certificate paths are written with **YAML single quotes** so Windows backslashes are not treated as escapes.
 
-If video exits with an error, `start-video.cmd` prints the exit code, the last 20 lines of `video.log`, and pauses (the window will not close silently).
-
-**No Windows service in this pack** (Phase 10).
-
-### connector.yaml lookup
-
-1. `C:\ProgramData\mavlink-device-gcs-connector\connector.yaml` if present.
-2. Else `C:\ProgramData\mavlink-device-gcs-connector\<digits>\connector.yaml` (instance subfolder). If several exist, the lexicographically first path is used.
-
-Certificate paths inside that YAML are copied as-is (often `...\1000\certs\...`). They are written into `connector-video.yaml` with **YAML single quotes** so Windows backslashes are not treated as escapes.
+After installing, the installer runs `video --check`. If the video server cannot be reached or refuses the ground station, the install is kept and reported as **VIDEO NOT VERIFIED** (exit code 2); the service keeps retrying.
 
 Default `output.reorder_window` is **300ms**. This adds **no delay** unless a packet is lost: the buffer only holds gaps while NACK repair runs. With 100ms on the internet path, retransmits arrived after the deadline (`recovered=0`); 300ms kept the picture clean.
-
-Removal: `.\install-video.ps1 -Uninstall` (MAVLink service untouched).
 
 ## Status counters (loss recovery)
 
@@ -47,12 +29,10 @@ Removal: `.\install-video.ps1 -Uninstall` (MAVLink service untouched).
 
 On a lossy link, raise `output.reorder_window` toward **500ms** (max) if `lost` stays high while `nacks_sent` is non-zero. Default is **300ms**.
 
-Run video as a **separate process** from the MAVLink connector:
+Video is a **separate process** from the MAVLink connector. To run it by hand on Windows (service stopped), from an elevated prompt:
 
 ```text
-C:\Program Files\mavlink-device-gcs-connector\video\start-video.cmd
-# or:
-gcs-connector-video.exe video --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
+"C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe" video --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
 ```
 
 On macOS/Linux (dev):
@@ -69,7 +49,7 @@ gcs-connector video --check --config …
 
 ## Mission Planner steps
 
-1. Start `gcs-connector video` (and confirm status logs show `state=streaming`).
+1. Make sure the video service is running (installer menu **4**: the last log line shows `state=streaming`).
 2. In Mission Planner: HUD → right-click → **Video** → **Set GStreamer Source**.
 3. Paste this pipeline exactly (ARCHITECTURE §7):
 
@@ -119,6 +99,5 @@ Default `auth.mode` is **token**. The process uses the same client certificate a
 | ffplay: `missed` / `bad cseq` / `dropping old` after a reconnect | Fixed: one output SSRC, continuous sequence, timestamps that do not go backwards. |
 | Status `seq_gaps` vs `lost` | `seq_gaps` = gaps seen on the WHEP input. `lost` = packets the reorder buffer gave up on (what Mission Planner actually misses). `recovered` = late/NACK packets that filled a gap in time. |
 | Diagnostic packet drops | Env `MAVLINK_VIDEO_DEBUG_DROP_PERCENT` (1–50) only — not a YAML key. Drops inbound RTP before NACK generation; also disables SRTP replay protection for that process (`SRTP replay protection disabled — DEBUG ONLY`). Never ship enabled. |
-| PowerShell parse error on install-video.ps1 | File must be pure ASCII; rebuild the staging zip from `make dist-video-gcs`. |
 
 Live Windows config convention: `C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml` (same ProgramData tree as the MAVLink connector).

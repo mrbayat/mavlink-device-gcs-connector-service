@@ -15,6 +15,7 @@ go run ./cmd/gcs-connector --config configs/connector.local.yaml
 ```text
 go run ./cmd/gcs-connector video --config configs/connector-video.yaml
 go run ./cmd/gcs-connector video --check --config configs/connector-video.yaml
+go run ./cmd/gcs-connector inspect --config configs/connector.local.yaml
 ```
 
 جزئیات HUD: `packaging/MISSION-PLANNER-VIDEO.md`.

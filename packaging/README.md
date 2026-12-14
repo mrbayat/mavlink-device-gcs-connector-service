@@ -2,33 +2,29 @@
 
 نصب روی ویندوز کنار Mission Planner: [`OPS.md`](OPS.md).
 
-باینری `windows/amd64` و zip نسخه‌دار را روی Mac یا Linux میزبان بساز. ماژول‌های هم‌جوار Agent و Router (`../mavlink-device-agent-service` و `../mavlink-device-router-service`) باید در همین درخت ریپو باشند.
-
-از ریشهٔ سرویس:
+بسته را روی Mac یا Linux بساز. ماژول‌های هم‌جوار Agent و Router (`../mavlink-device-agent-service` و `../mavlink-device-router-service`) باید در همین درخت ریپو باشند.
 
 ```text
-./packaging/build-binary-windows.sh
-make binary-windows
+make test-installer   # بررسی ایستای installer (ASCII، نام تابع/پارامتر/متغیر)
+make dist-windows     # dist/mavlink-device-gcs-connector-<VERSION>.zip
 ```
+
+خروجی `make dist-windows`:
 
 ```text
-./packaging/build-zip.sh
-make zip-windows
+dist/mavlink-device-gcs-connector-<VERSION>.zip
+  mavlink-device-gcs-connector.exe     (MAVLink و ویدیو: یک برنامه)
+  installer/install.ps1
+  installer/VERSION
+  MISSION-PLANNER-VIDEO.md
 ```
 
-خروجی:
+نسخه از فایل ریشهٔ `VERSION` خوانده می‌شود. `dist/` commit نمی‌شود. PEM واقعی داخل بسته نیست.
 
-- `dist/mavlink-device-gcs-connector.exe`
-- `dist/mavlink-device-gcs-connector_<VERSION>_windows_amd64.zip`
+installer فقط روی Windows اجرا می‌شود؛ `make test-installer` اشتباه‌های نام‌گذاری را روی هر سیستمی می‌گیرد، ولی رفتار واقعی باید روی Windows تست شود. بررسی نحو روی Windows:
 
-محتویات zip (ریشهٔ آرشیو): `mavlink-device-gcs-connector.exe`، `connector.yaml.example`، `connector-video.yaml.example`، `MISSION-PLANNER-VIDEO.md`، `install.ps1`، `uninstall.ps1`، `OPS.md`.
-
-`dist/` commit نمی‌شود. نسخه از فایل ریشهٔ `VERSION` خوانده می‌شود. PEM واقعی داخل بسته نیست.
-
-| جزء | در ریپو | روی دستگاه |
-|---|---|---|
-| باینری | `dist/mavlink-device-gcs-connector.exe` | `C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe` |
-| نمونه | `packaging/connector.yaml.example` | کنار باینری + کپی اولیه به ProgramData |
-| کانفیگ زنده | ساخته نمی‌شود | `C:\ProgramData\mavlink-device-gcs-connector\connector.yaml` |
-| گواهی‌ها | ساخته نمی‌شوند | `C:\ProgramData\mavlink-device-gcs-connector\certs\` |
-| سرویس | `install.ps1` | `mavlink-device-gcs-connector` (Automatic؛ Start در نصب اول نیست) |
+```powershell
+$e = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\installer\install.ps1", [ref]$null, [ref]$e)
+$e
+```

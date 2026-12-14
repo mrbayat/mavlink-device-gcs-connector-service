@@ -1,122 +1,73 @@
 # عملیات GCS Connector روی Windows
 
-از دریافت zip تا سبز شدن تونل و اتصال Mission Planner. ساخت بسته در [`README.md`](README.md) است.
+یک بستهٔ نرم‌افزار و یک installer برای MAVLink و ویدیو. ساخت بسته: [`README.md`](README.md).
 
 ## الف) پیش‌نیاز
 
 - Windows **amd64** کنار Mission Planner (ArduPilot)
-- PowerShell با دسترسی Administrator
-- فایل `mavlink-device-gcs-connector_<VERSION>_windows_amd64.zip`
-- گواهی همان هویت GCS: `ca.pem`، `client.pem`، `client.key`
-- مقدار `id` (UUID هویت GCS) و `device` (UUID Device) مطابق Management
-- خروجی شبکه به `mavlink.router.oracium.ir:8086` (TCP)
+- PowerShell با **Run as administrator**
+- پوشهٔ Connection Package بخش `gcs_controller`: `connector.yaml`، `ca.pem`، `client.pem`، `client.key`، فایل نرم‌افزار `mavlink-device-gcs-connector-<VERSION>.zip` و `checksum.sha256` (و اختیاری `connector-video.yaml`)
+- خروجی شبکه به Router (TCP `8086`) و برای ویدیو TCP `8443`، TCP `8889` و UDP `8189`
 
-گواهی از تیم امنیت / Management برای همان هویت GCS می‌آید. بستهٔ نرم‌افزار PEM ندارد. مرجع HTTP مدیریت (develop): `mavlink.oracium.ir`.
+## ب) نصب
 
-## ب) نصب نرم‌افزار
-
-zip را روی ویندوز باز کن، سپس در PowerShell Administrator از ریشهٔ استخراج‌شده:
+zip نرم‌افزار را باز کن و installer داخل آن را با پوشهٔ بسته اجرا کن:
 
 ```powershell
-.\install.ps1
+Expand-Archive .\mavlink-device-gcs-connector-<VERSION>.zip -DestinationPath .\software
+powershell -ExecutionPolicy Bypass -File .\software\installer\install.ps1 -PackageDir $PWD
 ```
 
-نصب اول سرویس را با Startup=Automatic می‌سازد و **Start نمی‌کند** (مثل `enable` بدون `start` در Agent).
+منو:
 
-مسیرهای قفل‌شده:
+1. Install MAVLink + video
+2. Install MAVLink only
+3. Install video only
+4. Status / 5 Logs / 6 Restart / 7 Stop
+8. Remove everything
+9. Exit
+
+غیرتعاملی:
+
+```powershell
+... install.ps1 -PackageDir DIR -Install all|mavlink|video -Yes
+... install.ps1 -Status
+... install.ps1 -Check -PackageDir DIR
+... install.ps1 -Remove -Yes
+```
+
+کد خروج: `0` موفق یا انصراف، `1` خطا، `2` نصب انجام شد ولی ویدیو تأیید نشد.
+
+اگر نصب قبلی باشد (سرویس، پوشه‌ها، میانبر قدیمی `MAVLink Video`)، installer جدول وضعیت با `id` و نسخهٔ نصب‌شده و بستهٔ جدید را نشان می‌دهد و فقط با تایپ `YES` (یا `-Yes`) همه را پاک و نصب جدید را انجام می‌دهد. همهٔ بررسی‌ها (checksum، `connector.yaml`، تطابق کلید و گواهی، تاریخ اعتبار، `CN == id`) **قبل از** حذف نصب قبلی انجام می‌شود.
+
+## ج) مسیرها
 
 | جزء | مسیر |
 |---|---|
-| باینری | `C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe` |
-| نمونه | `C:\Program Files\mavlink-device-gcs-connector\connector.yaml.example` |
-| کانفیگ زنده | `C:\ProgramData\mavlink-device-gcs-connector\connector.yaml` |
-| گواهی‌ها | `C:\ProgramData\mavlink-device-gcs-connector\certs\` |
-| سرویس | `mavlink-device-gcs-connector` |
+| برنامه (MAVLink و ویدیو یک exe) | `C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe` |
+| نسخه | `C:\Program Files\mavlink-device-gcs-connector\VERSION` |
+| کانفیگ | `C:\ProgramData\mavlink-device-gcs-connector\connector.yaml` و `connector-video.yaml` |
+| گواهی‌ها | مسیرهای داخل `connector.yaml` (زیر `ProgramData\mavlink-device-gcs-connector\<identifier>\certs\`)؛ فقط Administrators و SYSTEM |
+| لاگ | `C:\ProgramData\mavlink-device-gcs-connector\logs\connector.log` و `video.log` (چرخش در ۵ مگابایت) |
+| سرویس‌ها | `mavlink-device-gcs-connector` و `mavlink-device-gcs-connector-video` (Automatic، LocalSystem، restart خودکار بعد از خطا) |
 
-اگر `connector.yaml` از قبل باشد دست نمی‌خورد.
+## د) Mission Planner
 
-## ج) هویت و کانفیگ
+- MAVLink: اتصال TCP به `127.0.0.1:5760` (مقدار `listen` در `connector.yaml`).
+- ویدیو: یک بار pipeline را در HUD تنظیم کن: [`MISSION-PLANNER-VIDEO.md`](MISSION-PLANNER-VIDEO.md).
 
-```powershell
-# کپی گواهی‌ها
-Copy-Item ca.pem,client.pem,client.key C:\ProgramData\mavlink-device-gcs-connector\certs\
-```
+موفقیت: گزینهٔ **4** منو هر دو سرویس را `Running` نشان بدهد و آخرین خط لاگ `event=status` باشد (`service=connector …` و برای ویدیو `state=streaming`).
 
-ویرایش `C:\ProgramData\mavlink-device-gcs-connector\connector.yaml`:
+## هـ) آپدیت و حذف
 
-- `id` و `device` را با UUID واقعی Management عوض کن (جای‌نگهدار `gcs-a` / `device-a` فقط مثال است)
-- develop مگر محیط دیگری اعلام شود:
-  - `router: mavlink.router.oracium.ir:8086`
-  - `server_name: mavlink.router.oracium.ir`
-- برای Mission Planner روی همان ماشین: `listen: 127.0.0.1:5760`
-- فقط روی LAN مورد اعتماد: `listen: 0.0.0.0:5760`
+آپدیت همان نصب است: بستهٔ جدید را اجرا کن، `YES` بزن. حذف: گزینهٔ **8** (برنامه، سرویس‌ها، کانفیگ، گواهی‌ها و لاگ‌ها پاک می‌شوند).
 
-## د) اجرا و Mission Planner
+## و) چک‌لیست عیب‌یابی
 
-```powershell
-Start-Service mavlink-device-gcs-connector
-Get-Service mavlink-device-gcs-connector
-```
-
-در Mission Planner: اتصال TCP به `127.0.0.1:5760`.
-
-موفقیت:
-
-- سرویس Status = Running
-- در Event Log / خروجی سرویس، خطوط دوره‌ای status connector دیده شود
-- ترافیک به Router روی `8086` برقرار باشد؛ خطای TLS تکراری نباشد
-
-سرویس را دستی `Start` کن؛ Automatic از نصب کافی است و بدون cert در boot fail می‌شود.
-
-## هـ) آپدیت نرم‌افزار
-
-zip جدید را باز کن و دوباره:
-
-```powershell
-.\install.ps1
-```
-
-باینری عوض می‌شود؛ `connector.yaml` و certها دست نمی‌خورند. سرویس خودکار restart نمی‌شود. بعد از بررسی yaml:
-
-```powershell
-Restart-Service mavlink-device-gcs-connector
-```
-
-## و) حذف
-
-```powershell
-.\uninstall.ps1
-```
-
-سرویس Stop و حذف می‌شود؛ باینری زیر Program Files برداشته می‌شود. به‌صورت پیش‌فرض `connector.yaml` و `certs` زیر ProgramData **پاک نمی‌شوند**.
-
-برای پاک کردن کامل دادهٔ محلی:
-
-```powershell
-.\uninstall.ps1 -Purge
-```
-
-## ز) ویدیو HUD (Phase 3) — جدا از تونل MAVLink
-
-ویدیو **فرآیند جدا** است (`gcs-connector video`). کانفیگ جدا:
-
-`C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml`
-
-نمونه در zip: `connector-video.yaml.example`. جزئیات Mission Planner و pipeline: [`MISSION-PLANNER-VIDEO.md`](MISSION-PLANNER-VIDEO.md).
-
-```powershell
-& "C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe" video --check --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
-& "C:\Program Files\mavlink-device-gcs-connector\mavlink-device-gcs-connector.exe" video --config C:\ProgramData\mavlink-device-gcs-connector\connector-video.yaml
-```
-
-سرویس Windows فعلی فقط مسیر MAVLink را اجرا می‌کند؛ ویدیو را دستی (یا سرویس جدا در فاز packaging) اجرا کن.
-
-## ح) چک‌لیست عیب‌یابی
-
-- `id` / `device` با Management و گواهی کلاینت جور نیست
-- مسیر cert در yaml با فایل‌های واقعی یکی نیست
+- `id` / `device` با Management و گواهی کلاینت جور نیست (installer قبل از نصب `FAIL cn` یا `FAIL keypair` می‌دهد)
 - DNS یا `server_name` با SAN گواهی سرور Router یکی نیست
 - پورت `8086` بسته است
 - ساعت سیستم ویندوز خیلی منحرف است (TLS)
 - `listen` روی `127.0.0.1` است ولی Mission Planner روی ماشین دیگری است → `0.0.0.0:5760` فقط روی LAN مورد اعتماد
-- سرویس Automatic است ولی cert خالی → fail در boot؛ بعد از گذاشتن cert باید `Start` / `Restart`
+- «marked for deletion» هنگام حذف سرویس: کنسول Services، Task Manager و Event Viewer را ببند و دوباره اجرا کن
+- ویدیو `VIDEO NOT VERIFIED`: اینترنت، و اینکه Connection در Management منتشر (Publish) شده باشد
